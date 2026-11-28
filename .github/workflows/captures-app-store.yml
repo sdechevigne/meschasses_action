@@ -7,6 +7,9 @@ name: Captures App Store
 #   - `parcours.yaml`      (défaut) : captures App Store, un écran par fonctionnalité
 #   - `parcours-site.yaml`           : captures des pages « fonctionnalités » du site vitrine
 #                                      (iPhone Pro Max uniquement ; dépot `meschasses-landing`)
+#   - `parcours-video.yaml`          : extraits vidéo (.mp4) de la vidéo de démonstration
+#                                      App Store (iPhone Pro Max), montés ensuite par
+#                                      apps/mobile/store/creative-assets/video/montage.sh
 #
 # Le parcours et le script vivent dans le monorepo :
 #   apps/mobile/store/creative-assets/captures/ (run.sh, parcours.yaml, parcours-site.yaml,
@@ -49,7 +52,7 @@ on:
         description: "Parcours Maestro à exécuter (défaut : captures App Store)"
         required: false
         type: choice
-        options: [parcours.yaml, parcours-site.yaml]
+        options: [parcours.yaml, parcours-site.yaml, parcours-video.yaml]
         default: parcours.yaml
 
 # Repo PUBLIC : le GITHUB_TOKEN ne sert qu'à l'artifact.
@@ -243,9 +246,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ inputs.parcours == 'parcours-site.yaml' && format('captures-site-{0}', inputs.langue) || format('captures-app-store-{0}', inputs.langue) }}
+          name: ${{ inputs.parcours == 'parcours-site.yaml' && format('captures-site-{0}', inputs.langue) || inputs.parcours == 'parcours-video.yaml' && format('captures-video-{0}', inputs.langue) || format('captures-app-store-{0}', inputs.langue) }}
           path: |
             captures/**/*.png
+            captures/**/*.mp4
             captures/**/*.ips
             captures/**/*.txt
           retention-days: 3

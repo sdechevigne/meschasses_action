@@ -103,9 +103,25 @@ async function main() {
       method: 'PUT',
       body: JSON.stringify({ track: TRACK, releases: [release] }),
     });
-    await call(`${edit}:commit`, { method: 'POST' });
+    // Après un refus (ou si la console l'impose), Google refuse l'envoi automatique en examen
+    // (400 « set the query parameter changesNotSentForReview to true ») : on enregistre alors
+    // l'edit sans l'envoyer, et l'envoi en examen se fait à la main dans la Play Console
+    // (Vue d'ensemble de la publication → Envoyer pour examen). Vécu au refus du build 3000008.
+    let envoiManuel = false;
+    try {
+      await call(`${edit}:commit`, { method: 'POST' });
+    } catch (e) {
+      if (!String(e.message).includes('changesNotSentForReview')) throw e;
+      await call(`${edit}:commit?changesNotSentForReview=true`, { method: 'POST' });
+      envoiManuel = true;
+    }
     committed = true;
     console.log(`🎉 Bundle Wear OS ${versionCode} envoyé sur la piste ${TRACK}.`);
+    if (envoiManuel) {
+      console.log(
+        `::warning::Google exige un envoi en examen manuel : Play Console → Vue d'ensemble de la publication → « Envoyer pour examen » (bundle ${versionCode}, piste ${TRACK}).`,
+      );
+    }
   } finally {
     if (!committed) await deleteEdit(call, edit);
   }

@@ -571,7 +571,7 @@ jobs:
             --apiIssuer "$ASC_ISSUER_ID"
 
       # Écrit "Build <n> — commit <sha>" dans le champ "What to Test" du build
-      # TestFlight (betaBuildLocalizations.whatsToTest, API App Store Connect).
+      # TestFlight (betaBuildLocalizations.whatsNew, API App Store Connect).
       # But : pouvoir dire « le 603 bugue, pas le 602 » et retrouver la plage de
       # commits entre les deux, directement depuis TestFlight.
       # Le script attend l'apparition du build côté Apple (traitement : 2 à 20 min),

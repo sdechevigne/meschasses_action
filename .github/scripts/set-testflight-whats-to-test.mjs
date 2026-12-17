@@ -1,4 +1,5 @@
-// Écrit le champ "What to Test" (whatsToTest) du build TestFlight qui vient d'être
+// Écrit le champ "What to Test" du build TestFlight (attribut `whatsNew` de
+// betaBuildLocalizations dans l'API : `whatsToTest` y est refusé en 409) qui vient d'être
 // uploadé, avec le commit du monorepo dont il est issu. Objectif : pouvoir dire
 // « le build 603 bugue, pas le 602 » et retrouver la plage de commits concernée.
 //
@@ -122,7 +123,7 @@ if (locs.data?.length) {
       await api(`/betaBuildLocalizations/${loc.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          data: { type: 'betaBuildLocalizations', id: loc.id, attributes: { whatsToTest } },
+          data: { type: 'betaBuildLocalizations', id: loc.id, attributes: { whatsNew: whatsToTest } },
         }),
       });
       console.log(`✅ ${loc.attributes?.locale} : What to Test mis à jour`);
@@ -139,7 +140,7 @@ if (locs.data?.length) {
         body: JSON.stringify({
           data: {
             type: 'betaBuildLocalizations',
-            attributes: { locale, whatsToTest },
+            attributes: { locale, whatsNew: whatsToTest },
             relationships: { build: { data: { type: 'builds', id: buildId } } },
           },
         }),

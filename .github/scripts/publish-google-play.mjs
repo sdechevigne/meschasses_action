@@ -30,7 +30,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { notesForLocale, readNouveautes } from './lib/nouveautes.mjs';
 import { FICHE_DIR, appliquerFichePlay, chargerFiches, importerModuleFiche, verifierPublication } from './lib/fiche-stores.mjs';
-import { accessToken, makeCall, createEdit, deleteEdit } from './lib/play.mjs';
+import { accessToken, makeCall, createEdit, deleteEdit, commitEdit } from './lib/play.mjs';
 
 const CHECK_ONLY = process.env.CHECK_ONLY === '1';
 // Publie aussi la fiche (apps/mobile/store/fiche/) : input `fiche` de mise-en-production.yml.
@@ -158,7 +158,7 @@ async function main() {
       method: 'PUT',
       body: JSON.stringify({ track: 'production', releases: [release] }),
     });
-    await call(`${edit}:commit`, { method: 'POST' });
+    await commitEdit(call, edit);
     committed = true;
     console.log(USER_FRACTION !== null
       ? `🎉 Version ${version} (${versionCode}) envoyée en production PAR PALIERS (${Math.round(USER_FRACTION * 100)} % des utilisateurs) : publication après examen Google. Montée : workflow rollout-android.yml.`

@@ -10,6 +10,7 @@
 //   makeCall(token)                    → async (url, opts) → objet (lance en cas d'erreur HTTP)
 //   createEdit(call, api)              → id d'un nouvel edit sur l'application
 //   deleteEdit(call, edit)             → DELETE silencieux (ignore les erreurs)
+//   commitEdit(call, edit)             → commit ; renvoie true si l'envoi en examen doit être fait à la main
 
 import crypto from 'node:crypto';
 
@@ -68,4 +69,20 @@ export async function createEdit(call, api) {
 
 export async function deleteEdit(call, edit) {
   await call(edit, { method: 'DELETE' }).catch(() => {});
+}
+
+// Après un refus Google (Wear OS 3000008, 2026-12-11), la console impose l'envoi manuel en examen :
+// le commit simple répond 400 « set the query parameter changesNotSentForReview to true ».
+// On enregistre alors l'edit sans l'envoyer ; reste à cliquer « Envoyer pour examen »
+// (Play Console → Vue d'ensemble de la publication).
+export async function commitEdit(call, edit) {
+  try {
+    await call(`${edit}:commit`, { method: 'POST' });
+    return false;
+  } catch (e) {
+    if (!String(e.message).includes('changesNotSentForReview')) throw e;
+    await call(`${edit}:commit?changesNotSentForReview=true`, { method: 'POST' });
+    console.log("::warning::Google exige un envoi en examen manuel : Play Console → Vue d'ensemble de la publication → « Envoyer pour examen ».");
+    return true;
+  }
 }

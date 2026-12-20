@@ -18,7 +18,7 @@
 // fetch global (Node ≥ 22). REPO PUBLIC : ni la clé ni le jeton sur stdout.
 
 import { readFileSync } from 'node:fs';
-import { accessToken, makeCall, createEdit, deleteEdit } from './lib/play.mjs';
+import { accessToken, makeCall, createEdit, deleteEdit, commitEdit } from './lib/play.mjs';
 
 const CHECK_ONLY = process.env.CHECK_ONLY === '1';
 const PACKAGE = process.env.PLAY_PACKAGE_NAME || 'com.meschasses';
@@ -103,18 +103,7 @@ async function main() {
       method: 'PUT',
       body: JSON.stringify({ track: TRACK, releases: [release] }),
     });
-    // Après un refus (ou si la console l'impose), Google refuse l'envoi automatique en examen
-    // (400 « set the query parameter changesNotSentForReview to true ») : on enregistre alors
-    // l'edit sans l'envoyer, et l'envoi en examen se fait à la main dans la Play Console
-    // (Vue d'ensemble de la publication → Envoyer pour examen). Vécu au refus du build 3000008.
-    let envoiManuel = false;
-    try {
-      await call(`${edit}:commit`, { method: 'POST' });
-    } catch (e) {
-      if (!String(e.message).includes('changesNotSentForReview')) throw e;
-      await call(`${edit}:commit?changesNotSentForReview=true`, { method: 'POST' });
-      envoiManuel = true;
-    }
+    const envoiManuel = await commitEdit(call, edit);
     committed = true;
     console.log(`🎉 Bundle Wear OS ${versionCode} envoyé sur la piste ${TRACK}.`);
     if (envoiManuel) {

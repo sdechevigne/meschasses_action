@@ -10,7 +10,7 @@
 // Variables : GOOGLE_PLAY_SERVICE_ACCOUNT_JSON (secret), PLAY_PACKAGE_NAME
 // (défaut com.meschasses), ACTION, PLAY_USER_FRACTION (si ACTION=fraction).
 
-import { accessToken, makeCall, createEdit, deleteEdit } from './lib/play.mjs';
+import { accessToken, makeCall, createEdit, deleteEdit, commitEdit } from './lib/play.mjs';
 
 const PACKAGE = process.env.PLAY_PACKAGE_NAME || 'com.meschasses';
 const ACTION = process.env.ACTION;
@@ -48,7 +48,7 @@ async function main() {
     else { staged.status = 'completed'; delete staged.userFraction; }
 
     await call(`${edit}/tracks/production`, { method: 'PUT', body: JSON.stringify({ track: 'production', releases: [staged] }) });
-    await call(`${edit}:commit`, { method: 'POST' });
+    await commitEdit(call, edit);
     committed = true;
     console.log(ACTION === 'fraction'
       ? `✅ Palier monté à ${Math.round(fraction * 100)} % (${staged.name}).`

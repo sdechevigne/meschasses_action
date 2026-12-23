@@ -141,7 +141,8 @@ jobs:
       - name: Setup EAS CLI
         uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # v8.2.1
         with:
-          eas-version: latest
+          # Version figée (repo PUBLIC) : eas-cli tourne avec EXPO_TOKEN et les clés de signature.
+          eas-version: 28.5.0
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install dependencies
@@ -209,6 +210,23 @@ jobs:
           path: app
           ref: ${{ inputs.scripts_ref || inputs.monorepo_ref }}
 
+      - name: Checkout scripts CI (provenance)
+        if: inputs.app_run_id != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: ci
+
+      # Repo PUBLIC : l'app réutilisée doit venir d'un lancement manuel d'un workflow de captures
+      # de ce dépôt (une PR de fork peut déposer un artifact homonyme).
+      - name: Provenance du run réutilisé
+        if: inputs.app_run_id != ''
+        env:
+          RUN_IDS: ${{ inputs.app_run_id }}
+          WORKFLOWS_ATTENDUS: captures-android.yml,captures-paysage-android.yml
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/.github/scripts/verifier-provenance-run.mjs
+
       - name: Récupérer l'APK
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -252,7 +270,11 @@ jobs:
 
       - name: Install Maestro
         run: |
-          curl -Ls "https://get.maestro.mobile.dev" | bash
+          # Maestro épinglé (version + empreinte), jamais « curl | bash » : il tourne avec le compte de démonstration.
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
+          echo "8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -qo "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro-zip"
+          mkdir -p "$HOME/.maestro" && cp -R "$RUNNER_TEMP/maestro-zip/maestro/." "$HOME/.maestro/"
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
           "$HOME/.maestro/bin/maestro" --version
 

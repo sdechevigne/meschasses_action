@@ -100,6 +100,27 @@ jobs:
       - name: Install dependencies
         run: cd app && pnpm install --frozen-lockfile
 
+      - name: Checkout scripts CI
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: ci
+
+      # Repo PUBLIC : chaque run cité doit venir d'un lancement manuel du workflow de captures
+      # attendu, dans ce dépôt (une PR de fork peut déposer un artifact homonyme).
+      - name: Provenance des runs de captures
+        shell: bash
+        env:
+          IOS: "${{ inputs.run_captures_ios_fr }},${{ inputs.run_captures_ios_en }}"
+          ANDROID: "${{ inputs.run_captures_android_fr }},${{ inputs.run_captures_android_en }}"
+          WEB: "${{ inputs.run_captures_web_fr }},${{ inputs.run_captures_web_en }}"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RUN_IDS="$IOS" WORKFLOWS_ATTENDUS=captures-app-store.yml node ci/.github/scripts/verifier-provenance-run.mjs
+          RUN_IDS="$ANDROID" WORKFLOWS_ATTENDUS=captures-android.yml node ci/.github/scripts/verifier-provenance-run.mjs
+          RUN_IDS="$WEB" WORKFLOWS_ATTENDUS=captures-web.yml node ci/.github/scripts/verifier-provenance-run.mjs
+
       # Télécharge les artifacts de TOUS les runs cités (par langue, iOS/Android/Web), sous
       # brut-<langue>-<famille>/<run_id>/. On fusionne ensuite dans captures/<langue>/<appareil>/.
       - name: Télécharger les artifacts de captures (multi-run, multi-langue)

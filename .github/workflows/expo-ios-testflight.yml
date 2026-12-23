@@ -60,6 +60,13 @@ jobs:
     outputs:
       expo_major: ${{ steps.lire.outputs.expo_major }}
     steps:
+      # Repo PUBLIC : la production ne part que de la branche par défaut de CE dépôt.
+      - name: Garde branche (production)
+        if: inputs.destination == 'production' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "::error::La production ne se lance que depuis la branche par défaut de ce dépôt."
+          exit 1
+
       - name: Garde voiture (jamais en production)
         if: inputs.voiture == true && inputs.destination == 'production'
         run: |
@@ -113,8 +120,10 @@ jobs:
     environment: production
     # Lecture de CE repo (public) uniquement, pour le script d'annotation
     # TestFlight. Le monorepo continue de passer par CI_PAT_TOKEN.
+    # actions: read = lire le run de visuels cité (provenance + artifact).
     permissions:
       contents: read
+      actions: read
 
     steps:
       # Checkout du monorepo (pnpm/Turborepo) via un PAT dédié.
@@ -164,6 +173,18 @@ jobs:
         run: |
           echo "::error::visuels_run est réservé à destination=production."
           exit 1
+
+      # Repo PUBLIC : un run cité à la main doit venir de visuels.yml, lancé à la main sur la
+      # branche par défaut de ce dépôt, et réussi (une PR de fork peut déposer un artifact homonyme).
+      - name: Provenance du run de visuels
+        if: inputs.visuels_run != ''
+        env:
+          RUN_IDS: ${{ inputs.visuels_run }}
+          WORKFLOWS_ATTENDUS: visuels.yml
+          BRANCHE_EXIGEE: ${{ github.event.repository.default_branch }}
+          EXIGER_SUCCES: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/.github/scripts/verifier-provenance-run.mjs
 
       # Téléchargement des visuels à publier (artifact d'un run visuels.yml réussi).
       # Aucun impact sur le build : seul le step `Soumettre à l'App Store` les exporte via
@@ -276,7 +297,8 @@ jobs:
       - name: Setup EAS CLI
         uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # v8.2.1
         with:
-          eas-version: latest
+          # Version figée (repo PUBLIC) : eas-cli tourne avec EXPO_TOKEN et les clés de signature.
+          eas-version: 28.5.0
           token: ${{ secrets.EXPO_TOKEN }}
 
       # Install à la RACINE du workspace : installe aussi packages/core.

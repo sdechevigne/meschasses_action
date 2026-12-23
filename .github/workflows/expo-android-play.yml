@@ -99,13 +99,15 @@ jobs:
       - name: Fusionner les artifacts visuels
         id: visuels
         if: inputs.visuels_run != ''
+        env:
+          VISUELS_RUN: ${{ inputs.visuels_run }}
         run: |
           set -e
           mkdir -p visuels
           for d in visuels-brut/*/; do cp -r "$d"/. visuels/; done
           langues=$(find visuels -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | paste -sd, -)
           if [ -z "$langues" ]; then
-            echo "::error::Aucune langue trouvée dans l'artifact visuels_run=${{ inputs.visuels_run }}."
+            echo "::error::Aucune langue trouvée dans l'artifact visuels_run=$VISUELS_RUN."
             exit 1
           fi
           echo "langues=$langues" >> "$GITHUB_OUTPUT"

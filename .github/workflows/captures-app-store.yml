@@ -33,6 +33,9 @@ on:
       runner:
         description: "Image macOS des simulateurs"
         required: false
+        # Liste fermée (repo PUBLIC) : jamais de label de machine libre.
+        type: choice
+        options: [macos-26, macos-15, xcode-27]
         default: "macos-26"
       xcode_simulateurs:
         description: "Version d'Xcode des simulateurs"

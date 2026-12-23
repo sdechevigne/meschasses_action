@@ -5,7 +5,9 @@
 export const MARQUE_VOITURE = 'VOITURE TEST, NE PAS PROMOUVOIR';
 
 const SERVICE = 'com.meschasses.androidauto.MesChassesCarAppService';
-const MODULE = 'com.meschasses.androidauto.AndroidAutoModule';
+// Fonctions du pont appelées PAR LEUR NOM depuis l'application. La classe du pont, elle, est renommée par R8 comme
+// tous les modules Expo, sans conséquence : la liste des modules la référence directement.
+const PONT = ['writeTargets', 'clearTargets'];
 // La voiture relit ces objets PAR LEUR NOM (classe et champs) : renommés par R8, elle n'affiche rien.
 const GABARITS = {
   'androidx.car.app.model.PlaceListMapTemplate': ['mItemList', 'mTitle', 'mHeaderAction'],
@@ -38,6 +40,11 @@ export function lireDex(dex) {
   return sortie;
 }
 
+/** Fonctions du pont que ce .dex contient (texte précédé de sa longueur et terminé par zéro). */
+export function lirePont(dex) {
+  return PONT.filter((nom) => dex.includes(Buffer.from(`${String.fromCharCode(nom.length)}${nom}\0`)));
+}
+
 const attribut = (balise, nom) => balise.match(new RegExp(`\\s${nom}\\s*=\\s*"([^"]*)"`))?.[1];
 
 /** Ce que le manifeste final (XML) déclare pour la voiture. */
@@ -58,7 +65,7 @@ export function lireManifeste(xml) {
 }
 
 /** Liste des écarts ; vide = conforme. `attendu` : Android Auto doit être présent (et entier), ou absent. */
-export function controlerAndroidAuto({ xml, classes, attendu }) {
+export function controlerAndroidAuto({ xml, classes, pont, attendu }) {
   const m = lireManifeste(xml);
   const erreurs = [];
   if (!attendu) {
@@ -68,6 +75,7 @@ export function controlerAndroidAuto({ xml, classes, attendu }) {
     if ([...classes.keys()].some((c) => c.startsWith('com.meschasses.androidauto.'))) {
       erreurs.push('code du module Android Auto présent');
     }
+    if (pont.length) erreurs.push('pont Android Auto présent');
     return erreurs;
   }
   const service = m.services.find((s) => s.nom === SERVICE);
@@ -79,7 +87,8 @@ export function controlerAndroidAuto({ xml, classes, attendu }) {
   if (!m.permission) erreurs.push('permission MAP_TEMPLATES absente');
   if (!m.description) erreurs.push('description voiture absente du manifeste');
   if (!m.niveau) erreurs.push('minCarApiLevel absent du manifeste');
-  for (const c of [SERVICE, MODULE, 'expo.modules.ExpoModulesPackageList', ...Object.keys(GABARITS)]) {
+  for (const nom of PONT) if (!pont.includes(nom)) erreurs.push(`pont incomplet : ${nom}`);
+  for (const c of [SERVICE, 'expo.modules.ExpoModulesPackageList', ...Object.keys(GABARITS)]) {
     if (!classes.has(c)) erreurs.push(`classe supprimée ou renommée : ${c}`);
   }
   for (const [classe, champs] of Object.entries(GABARITS)) {

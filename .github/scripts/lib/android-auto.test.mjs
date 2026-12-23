@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MARQUE_VOITURE, controlerAndroidAuto, lireDex, versionsVoiture } from './android-auto.mjs';
+import { MARQUE_VOITURE, controlerAndroidAuto, lireDex, lirePont, versionsVoiture } from './android-auto.mjs';
 
 const SERVICE = 'com.meschasses.androidauto.MesChassesCarAppService';
 const XML = `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.meschasses">
@@ -17,10 +17,10 @@ const XML = `<manifest xmlns:android="http://schemas.android.com/apk/res/android
     </service>
   </application>
 </manifest>`;
+const PONT = ['writeTargets', 'clearTargets'];
 const SANS = '<manifest package="com.meschasses"><application><service android:name="autre.Service"></service></application></manifest>';
 const classes = () => new Map([
   [SERVICE, new Set()],
-  ['com.meschasses.androidauto.AndroidAutoModule', new Set()],
   ['expo.modules.ExpoModulesPackageList', new Set()],
   ['androidx.car.app.model.PlaceListMapTemplate', new Set(['mItemList', 'mTitle', 'mHeaderAction'])],
   ['androidx.car.app.model.PaneTemplate', new Set(['mPane', 'mTitle'])],
@@ -31,31 +31,36 @@ const classes = () => new Map([
 ]);
 
 test('version voiture entière : conforme', () => {
-  assert.deepEqual(controlerAndroidAuto({ xml: XML, classes: classes(), attendu: true }), []);
+  assert.deepEqual(controlerAndroidAuto({ xml: XML, classes: classes(), pont: PONT, attendu: true }), []);
 });
 
 test('version normale : conforme sans rien de la voiture', () => {
-  assert.deepEqual(controlerAndroidAuto({ xml: SANS, classes: new Map([['a.b', new Set()]]), attendu: false }), []);
+  assert.deepEqual(controlerAndroidAuto({ xml: SANS, classes: new Map([['a.b', new Set()]]), pont: [], attendu: false }), []);
 });
 
 test('Android Auto dans une version normale : chaque trace est refusée', () => {
-  assert.equal(controlerAndroidAuto({ xml: XML, classes: classes(), attendu: false }).length, 4);
+  assert.equal(controlerAndroidAuto({ xml: XML, classes: classes(), pont: PONT, attendu: false }).length, 5);
   // Une seule trace suffit, code compris.
-  assert.equal(controlerAndroidAuto({ xml: SANS, classes: classes(), attendu: false }).length, 1);
+  assert.equal(controlerAndroidAuto({ xml: SANS, classes: classes(), pont: [], attendu: false }).length, 1);
 });
 
 test('version voiture incomplète : manifeste sans service, mauvaise catégorie', () => {
-  assert.equal(controlerAndroidAuto({ xml: SANS, classes: classes(), attendu: true }).length, 4);
-  const [erreur] = controlerAndroidAuto({ xml: XML.replace('category.POI', 'category.NAVIGATION'), classes: classes(), attendu: true });
+  assert.equal(controlerAndroidAuto({ xml: SANS, classes: classes(), pont: PONT, attendu: true }).length, 4);
+  const [erreur] = controlerAndroidAuto({ xml: XML.replace('category.POI', 'category.NAVIGATION'), classes: classes(), pont: PONT, attendu: true });
   assert.match(erreur, /NAVIGATION/);
 });
 
 test('R8 a renommé une classe ou un champ relu par la voiture', () => {
   const sansService = classes();
   sansService.delete(SERVICE);
-  assert.match(controlerAndroidAuto({ xml: XML, classes: sansService, attendu: true }).join(), /MesChassesCarAppService/);
+  assert.match(controlerAndroidAuto({ xml: XML, classes: sansService, pont: PONT, attendu: true }).join(), /MesChassesCarAppService/);
   const renomme = classes().set('androidx.car.app.model.Row', new Set(['a', 'b', 'mTitle']));
-  assert.match(controlerAndroidAuto({ xml: XML, classes: renomme, attendu: true }).join(), /mTexts, mIsBrowsable/);
+  assert.match(controlerAndroidAuto({ xml: XML, classes: renomme, pont: PONT, attendu: true }).join(), /mTexts, mIsBrowsable/);
+});
+
+test('pont vers le téléphone supprimé ou incomplet', () => {
+  assert.deepEqual(lirePont(Buffer.from('\x01a\0\x0cwriteTargets\0\x0eclearTargetsXY\0')), ['writeTargets']);
+  assert.match(controlerAndroidAuto({ xml: XML, classes: classes(), pont: ['writeTargets'], attendu: true }).join(), /clearTargets/);
 });
 
 test('lireDex : classe définie et ses champs, types seulement cités exclus', () => {

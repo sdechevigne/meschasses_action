@@ -308,6 +308,19 @@ jobs:
           grep -q '^google-services\.json$' app/apps/mobile/.gitignore \
             && { echo "::error::google-services.json toujours listé dans .gitignore"; exit 1; } || true
 
+      # Un secret renommé ou supprimé arrive ici VIDE, sans erreur : l'app se construirait quand même,
+      # pointée vers une adresse factice ou sans suivi des pannes. La liste et les règles vivent dans le
+      # monorepo (source unique) ; aucune valeur n'est affichée. Un commit antérieur à ce script passe.
+      - name: Variables de build (aucune vide)
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_KEY }}
+          EXPO_PUBLIC_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
+        run: |
+          script=app/apps/mobile/scripts/check-build-env.mjs
+          if [ -f "$script" ]; then node "$script"; else echo "::warning::$script absent de ce commit : variables de build non contrôlées."; fi
+
       # eas build --local s'exécute dans apps/mobile. Sortie écrite dans app/
       # (../../app-release.aab depuis apps/mobile) pour rester hors de l'app.
       # Variables EXPO_PUBLIC_* mappées sur les secrets existants (réutilisés).

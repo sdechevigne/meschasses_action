@@ -38,6 +38,10 @@ on:
         description: "Id d'un run `Visuels stores et réseaux` réussi (<= 14 jours) — vide = captures inchangées"
         required: false
         default: ""
+      watch:
+        description: "Inclure l'app Apple Watch (à décocher seulement pour sortir une version sans la montre)"
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -167,6 +171,9 @@ jobs:
       COMMIT: ${{ inputs.commit }}
       FICHE: ${{ inputs.fiche }}
       VISUELS_RUN: ${{ inputs.visuels_run }}
+      # L'app montre est en ligne depuis la 5.0.2 : une sortie iOS sans elle la retire aux utilisateurs.
+      # Défaut `true` ici, alors que le workflow iOS garde `false` pour ses builds de test.
+      WATCH: ${{ inputs.watch }}
     steps:
       # Repo PUBLIC : la production ne part que de la branche par défaut de CE dépôt.
       - name: Garde branche (production)
@@ -180,7 +187,7 @@ jobs:
           set -euo pipefail
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-          gh workflow run expo-ios-testflight.yml --ref "$REF" -f destination=production -f monorepo_ref="$COMMIT" -f fiche="$FICHE" -f visuels_run="$VISUELS_RUN"
+          gh workflow run expo-ios-testflight.yml --ref "$REF" -f destination=production -f monorepo_ref="$COMMIT" -f fiche="$FICHE" -f visuels_run="$VISUELS_RUN" -f watch="$WATCH"
           gh workflow run expo-android-play.yml --ref "$REF" -f destination=production -f monorepo_ref="$COMMIT" -f fiche="$FICHE" -f visuels_run="$VISUELS_RUN"
 
           # Retrouve le run créé par ce dispatch (premier run workflow_dispatch

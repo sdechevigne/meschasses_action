@@ -2,18 +2,22 @@
 // monorepo, AVANT toute minute de build. Échoue (job rouge) si :
 //   - le build ne part ni de la branche par défaut du monorepo, ni d'un commit
 //     précis (SHA complet) déjà intégré à cette branche ;
+//   - la CI du monorepo est rouge, annulée ou encore en cours sur le commit publié ;
 //   - les nouveautés de la version manquent ou sont invalides ;
 //   - la version n'est pas strictement supérieure à celle publiée sur l'App Store.
 //
 // Variables d'environnement :
 //   MONOREPO_REF     - input monorepo_ref du dispatch (vide, ou SHA complet intégré à la branche par défaut)
 //   MONOREPO_REPO    - owner/repo du monorepo (vérification du SHA)
-//   MONOREPO_TOKEN   - jeton de lecture du monorepo (vérification du SHA)
+//   MONOREPO_TOKEN   - jeton de lecture du monorepo (vérification du SHA, lecture des contrôles)
+//   MONOREPO_DIR     - checkout du monorepo, pour lire le commit réellement construit (défaut app)
 //   APP_JSON         - chemin de app.json (défaut app/apps/mobile/app.json)
 //   NOUVEAUTES_DIR   - dossier des nouveautés (défaut app/apps/mobile/store/nouveautes)
 //   IOS_BUNDLE_ID    - bundle id pour le lookup public Apple (défaut com.meschasses)
 
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { controlerCi } from './lib/ci-commit.mjs';
 import { compareSemver, readNouveautes } from './lib/nouveautes.mjs';
 
 const APP_JSON = process.env.APP_JSON || 'app/apps/mobile/app.json';
@@ -45,6 +49,44 @@ if (ref) {
     fail(`Mise en production : le commit demandé n'est pas intégré à la branche par défaut (${status}).`);
   }
   console.log(`Commit précis, intégré à la branche par défaut (${status}).`);
+}
+
+// CI du monorepo sur le commit RÉELLEMENT extrait (celui qui sera construit, pas « le dernier » relu
+// plus tard) : rouge, annulée ou en cours = refus. Le plan GitHub du monorepo ne bloque aucune fusion,
+// et un build de production ne rejoue ni le typage ni les tests.
+{
+  const repo = process.env.MONOREPO_REPO;
+  const token = process.env.MONOREPO_TOKEN;
+  if (!repo || !token) fail('MONOREPO_REPO / MONOREPO_TOKEN requis pour lire la CI du commit.');
+  let sha;
+  try {
+    sha = execFileSync('git', ['-C', process.env.MONOREPO_DIR || 'app', 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch (e) {
+    fail(`Commit du monorepo illisible (${e.message}).`);
+  }
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
+  const runs = [];
+  let lisible = true;
+  for (let page = 1; page <= 10; page += 1) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`, { headers });
+    if (res.status === 403 || res.status === 404) {
+      // Jeton sans droit de lecture des contrôles : on ne peut pas conclure. Dit haut et fort, sans
+      // bloquer une mise en production sur un réglage de jeton (droit « Checks : lecture » à ajouter).
+      console.log(`::warning::CI du commit ${sha.slice(0, 9)} illisible (HTTP ${res.status}) : le jeton du monorepo n'a pas le droit de lire les contrôles. Vérifier la CI à la main.`);
+      lisible = false;
+      break;
+    }
+    if (!res.ok) fail(`CI du commit illisible (HTTP ${res.status}) : relancer plus tard.`);
+    const lot = (await res.json()).check_runs ?? [];
+    runs.push(...lot);
+    if (lot.length < 100) break;
+  }
+  if (lisible) {
+    const { ecarts, avertissements } = controlerCi(runs);
+    for (const a of avertissements) console.log(`::warning::CI du commit ${sha.slice(0, 9)} : ${a}.`);
+    if (ecarts.length) fail(`Mise en production : la CI du monorepo n'est pas verte sur ${sha.slice(0, 9)} (${ecarts.join(' ; ')}).`);
+    console.log(`CI du monorepo verte sur ${sha.slice(0, 9)} (${runs.length} contrôles).`);
+  }
 }
 
 const version = JSON.parse(readFileSync(APP_JSON, 'utf8')).expo?.version;

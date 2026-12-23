@@ -1,7 +1,10 @@
-name: Contrôle Siri (iOS)
+name: Contrôle Siri et widgets (iOS)
 
-# Vérifie en quelques minutes que les raccourcis Siri « Navigation vers la chasse » compilent, sur une
-# machine macos-26 (les xcode-27, seules capables du build complet, manquent souvent). Rien n'est publié.
+# Vérifie en quelques minutes, sans construire l'app, le Swift de l'iPhone qui ne se compile pas sous Linux :
+#   • `swift test` du paquet `navigation-core` (lecture, expiration, choix d'une destination) ;
+#   • compilation des raccourcis Siri « Navigation vers la chasse » ;
+#   • compilation des widgets et de la Live Activity, présents dans TOUTES les versions publiées.
+# Aucune signature, aucun envoi : seul le jeton de lecture du monorepo est utilisé.
 on:
   workflow_dispatch:
     inputs:
@@ -9,16 +12,29 @@ on:
         description: "Branche (ou tag/SHA) du monorepo — vide = branche par défaut"
         required: false
         default: ""
+      runner:
+        description: "Image macOS : xcode-27 = Xcode des versions publiées ; macos-26 = repli si elle manque"
+        required: false
+        # Liste fermée (repo PUBLIC) : jamais de label de machine libre.
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
 
 permissions: {}
 
+concurrency:
+  group: controle-siri-${{ inputs.monorepo_ref || github.ref }}-${{ inputs.runner }}
+  cancel-in-progress: true
+
 jobs:
   swift:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     environment: production
+    env:
+      RUNNER_CHOISI: ${{ inputs.runner }}
     steps:
-      - name: Checkout monorepo (sources Siri seules)
+      - name: Checkout monorepo (sources Swift seules)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -26,14 +42,43 @@ jobs:
           token: ${{ secrets.CI_PAT_TOKEN }}
           path: app
           ref: ${{ inputs.monorepo_ref }}
+          # `__fixtures__` : exemple du contrat, relu par les tests de `navigation-core`.
           sparse-checkout: |
             apps/mobile/navigation-core
             apps/mobile/navigation-intents
-      - name: Contrôle Swift des raccourcis Siri
+            apps/mobile/targets/widget
+            packages/core/src/services/__fixtures__
+
+      # Même Xcode que `expo-ios-testflight.yml`. Sur macos-26 : celui de l'image, SDK iOS 26.
+      - name: Select Xcode
         run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 \
-            -target arm64-apple-ios16.4 -module-name MesChasses \
+          if [ "$RUNNER_CHOISI" = "xcode-27" ]; then
+            sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          fi
+          {
+            xcodebuild -version
+            echo "SDK iOS $(xcrun --sdk iphoneos --show-sdk-version), commit $(git -C app rev-parse HEAD)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Tests de navigation-core
+        run: |
+          swift test --package-path app/apps/mobile/navigation-core
+          echo "- Tests navigation-core : réussis" >> "$GITHUB_STEP_SUMMARY"
+
+      # Compilation complète (`-c`), pas seulement `-typecheck`. Version minimale et mode Swift = ceux des cibles.
+      - name: Compilation des raccourcis Siri
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun --sdk iphoneos swiftc -c -wmo -parse-as-library -swift-version 5 \
+            -target arm64-apple-ios16.4 -module-name MesChasses -o "$RUNNER_TEMP/siri.o" \
             app/apps/mobile/navigation-core/Sources/NavigationCore/*.swift \
             app/apps/mobile/navigation-intents/*.swift
-          echo "Raccourcis Siri : code valide" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "- Raccourcis Siri : compilés" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compilation des widgets et de la Live Activity
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun --sdk iphoneos swiftc -c -wmo -parse-as-library -application-extension -swift-version 5 \
+            -target arm64-apple-ios16.4 -module-name MesChassesWidgets -o "$RUNNER_TEMP/widgets.o" \
+            app/apps/mobile/targets/widget/*.swift
+          echo "- Widgets et Live Activity : compilés" >> "$GITHUB_STEP_SUMMARY"

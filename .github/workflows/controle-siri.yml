@@ -1,0 +1,39 @@
+name: Contrôle Siri (iOS)
+
+# Vérifie en quelques minutes que les raccourcis Siri « Navigation vers la chasse » compilent, sur une
+# machine macos-26 (les xcode-27, seules capables du build complet, manquent souvent). Rien n'est publié.
+on:
+  workflow_dispatch:
+    inputs:
+      monorepo_ref:
+        description: "Branche (ou tag/SHA) du monorepo — vide = branche par défaut"
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  swift:
+    runs-on: macos-26
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Checkout monorepo (sources Siri seules)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: ${{ secrets.MONOREPO_REPO }}
+          token: ${{ secrets.CI_PAT_TOKEN }}
+          path: app
+          ref: ${{ inputs.monorepo_ref }}
+          sparse-checkout: |
+            apps/mobile/navigation-core
+            apps/mobile/navigation-intents
+      - name: Contrôle Swift des raccourcis Siri
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 \
+            -target arm64-apple-ios16.4 -module-name MesChasses \
+            app/apps/mobile/navigation-core/Sources/NavigationCore/*.swift \
+            app/apps/mobile/navigation-intents/*.swift
+          echo "Raccourcis Siri : code valide" | tee -a "$GITHUB_STEP_SUMMARY"

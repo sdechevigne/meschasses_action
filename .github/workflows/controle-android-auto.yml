@@ -90,6 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :android-auto:testDebugUnitTest --max-workers=2
+          ./gradlew --stop   # libère la mémoire avant la compilation complète
           node -e '
             const fs = require("fs"), d = "../modules/android-auto/natif/android-auto/android/build/test-results/testDebugUnitTest/";
             let n = 0, ko = 0;
@@ -107,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:assembleRelease -x lintVitalRelease --max-workers=2 \
-            -PreactNativeArchitectures=arm64-v8a "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g"
+            -PreactNativeArchitectures=arm64-v8a "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
           test -s app/build/outputs/mapping/release/mapping.txt || { echo "::error::R8 n'a pas tourné"; exit 1; }
 
       - name: Contrôle de l'APK

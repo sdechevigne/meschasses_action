@@ -1,8 +1,9 @@
-name: Contrôle Siri et widgets (iOS)
+name: Contrôle Siri, CarPlay et widgets (iOS)
 
 # Vérifie en quelques minutes, sans construire l'app, le Swift de l'iPhone qui ne se compile pas sous Linux :
 #   • `swift test` du paquet `navigation-core` (lecture, expiration, choix d'une destination) ;
 #   • compilation des raccourcis Siri « Navigation vers la chasse » ;
+#   • compilation de l'écran CarPlay ;
 #   • compilation des widgets et de la Live Activity, présents dans TOUTES les versions publiées.
 # Aucune signature, aucun envoi : seul le jeton de lecture du monorepo est utilisé.
 on:
@@ -46,6 +47,7 @@ jobs:
           sparse-checkout: |
             apps/mobile/navigation-core
             apps/mobile/navigation-intents
+            apps/mobile/navigation-carplay
             apps/mobile/targets/widget
             packages/core/src/services/__fixtures__
 
@@ -74,6 +76,17 @@ jobs:
             app/apps/mobile/navigation-core/Sources/NavigationCore/*.swift \
             app/apps/mobile/navigation-intents/*.swift
           echo "- Raccourcis Siri : compilés" >> "$GITHUB_STEP_SUMMARY"
+
+      # Seul le relais des notifications (`#if canImport(ExpoNotifications)`) échappe à ce contrôle : il demande
+      # les pods, donc le build complet.
+      - name: Compilation de l'écran CarPlay
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun --sdk iphoneos swiftc -c -wmo -parse-as-library -swift-version 5 \
+            -target arm64-apple-ios16.4 -module-name MesChasses -o "$RUNNER_TEMP/carplay.o" \
+            app/apps/mobile/navigation-core/Sources/NavigationCore/*.swift \
+            app/apps/mobile/navigation-carplay/*.swift
+          echo "- Écran CarPlay : compilé" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compilation des widgets et de la Live Activity
         if: ${{ !cancelled() }}

@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       voiture:
-        description: "Inclure les raccourcis Siri « Navigation vers la chasse » (essai en voiture). Test seulement, refusé en production."
+        description: "Inclure les raccourcis Siri « Navigation vers la chasse » et l'écran CarPlay (essai en voiture). Test seulement, refusé en production."
         type: boolean
         default: false
 
@@ -67,7 +67,7 @@ jobs:
       - name: Garde voiture (jamais en production)
         if: inputs.voiture == true && inputs.destination == 'production'
         run: |
-          echo "::error::L'option voiture (raccourcis Siri) est réservée aux builds de test."
+          echo "::error::L'option voiture (raccourcis Siri, écran CarPlay) est réservée aux builds de test."
           exit 1
       - name: Checkout monorepo (package.json mobile seul)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -248,14 +248,15 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Quelques secondes : une erreur Swift dans les raccourcis ne doit pas attendre la fin du build.
-      - name: Contrôle Swift des raccourcis Siri
+      # Quelques secondes : une erreur Swift dans ces sources ne doit pas attendre la fin du build.
+      - name: Contrôle Swift des raccourcis Siri et de l'écran CarPlay
         if: inputs.voiture == true
         run: |
           xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 \
             -target arm64-apple-ios16.4 -module-name MesChasses \
             app/apps/mobile/navigation-core/Sources/NavigationCore/*.swift \
-            app/apps/mobile/navigation-intents/*.swift
+            app/apps/mobile/navigation-intents/*.swift \
+            app/apps/mobile/navigation-carplay/*.swift
 
       # pnpm DOIT être installé avant setup-node pour que cache: pnpm fonctionne.
       - name: Setup pnpm
@@ -369,6 +370,15 @@ jobs:
             || { echo "::error::APPSTORE_API_PRIVATE_KEY invalide (ni PEM ni base64 de PEM)"; exit 1; }
           echo "key_file=$KEY_FILE" >> "$GITHUB_OUTPUT"
 
+      # Droit CarPlay activé par le titulaire du compte Apple : lecture seule, avant les 30 min de build.
+      - name: Droit CarPlay activé chez Apple
+        if: inputs.voiture == true
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_API_PRIVATE_KEY_PATH: ${{ steps.asc_key.outputs.key_file }}
+        run: node ci/.github/scripts/verifier-droit-carplay.mjs
+
       # Avant tout build qui introduit un NOUVEAU bundle iOS, on amorce ses
       # credentials côté Apple + côté Expo. Sans cela, eas-cli non-interactif
       # échoue sur `MissingCredentialsNonInteractiveError`
@@ -428,6 +438,8 @@ jobs:
           MESCHASSES_WATCH: ${{ inputs.watch == true && '1' || '0' }}
           # Raccourcis Siri « Navigation vers la chasse » : même mécanisme (app.config.js), test seulement.
           MESCHASSES_NAV_INTENTS: ${{ inputs.voiture == true && '1' || '0' }}
+          # Écran CarPlay et son droit Apple : même option, même refus en production.
+          MESCHASSES_CARPLAY: ${{ inputs.voiture == true && '1' || '0' }}
           # Autorise eas-cli à parler à App Store Connect sans prompt (clé API
           # d'équipe, Issuer ID requis). Lu par resolveCredentials.js d'eas-cli.
           # Devenu INCONDITIONNEL le 2026-11-22 (chantier partage entrant) :
@@ -542,7 +554,9 @@ jobs:
             echo "Watch/ absent (watch=false) — OK"
           fi
 
-      # L'input `voiture` fait la loi : raccourcis Siri présents si coché, absents sinon.
+      # L'input `voiture` fait la loi : raccourcis Siri et écran CarPlay présents si coché, absents sinon.
+      # Le PROFIL n'est exigé qu'avec l'option : une fois le droit activé chez Apple, il y figure toujours, et
+      # un profil qui autorise plus que l'app ne change rien à une version normale.
       - name: Contrôle voiture (.ipa)
         env:
           VOITURE: ${{ inputs.voiture == true && '1' || '0' }}
@@ -561,10 +575,32 @@ jobs:
             done
           fi
           echo "Raccourcis Siri : clé $CLE, $INTENTS sur 2 déclarés" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          DROIT=com.apple.developer.carplay-driving-task
+          SCENES=:UIApplicationSceneManifest:UISceneConfigurations
+          lire() { /usr/libexec/PlistBuddy -c "Print $2" "$1" 2>/dev/null || echo absent; }
+          codesign -d --entitlements - --xml "$APP" > "$TMP/signature.plist" 2>/dev/null
+          security cms -D -i "$APP/embedded.mobileprovision" > "$TMP/profil.plist" 2>/dev/null
+          # Témoins : une lecture ratée ne doit pas passer pour un droit absent, ni le téléphone perdre sa scène.
+          [ "$(lire "$TMP/signature.plist" :application-identifier)" != absent ] || { echo "::error::Signature illisible"; exit 1; }
+          [ "$(lire "$TMP/profil.plist" :Entitlements:application-identifier)" != absent ] || { echo "::error::Profil illisible"; exit 1; }
+          TELEPHONE=$(lire "$APP/Info.plist" "$SCENES:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName")
+          case "$TELEPHONE" in *.SceneDelegate) ;; *) echo "::error::Scène du téléphone absente ($TELEPHONE)"; exit 1 ;; esac
+          SIGNE=$(lire "$TMP/signature.plist" ":$DROIT")
+          PROFIL=$(lire "$TMP/profil.plist" ":Entitlements:$DROIT")
+          SCENE=$(lire "$APP/Info.plist" "$SCENES:CPTemplateApplicationSceneSessionRoleApplication:0:UISceneDelegateClassName")
+          TEXTES=0
+          for l in fr en; do if [ -f "$APP/$l.lproj/CarPlay.strings" ]; then TEXTES=$((TEXTES + 1)); fi; done
+          echo "CarPlay : droit signé $SIGNE, profil $PROFIL, scène $SCENE, $TEXTES langues sur 2" | tee -a "$GITHUB_STEP_SUMMARY"
+
           if [ "$VOITURE" = "1" ]; then
+            { [ "$SIGNE" = "true" ] && [ "$PROFIL" = "true" ]; } || { echo "::error::voiture=true mais droit CarPlay absent de la signature ou du profil"; exit 1; }
+            case "$SCENE" in *.CarPlaySceneDelegate) ;; *) echo "::error::voiture=true mais scène CarPlay absente"; exit 1 ;; esac
+            [ "$TEXTES" = "2" ] || { echo "::error::voiture=true mais textes CarPlay incomplets"; exit 1; }
             { [ "$CLE" = "true" ] && [ "$INTENTS" = "2" ]; } || { echo "::error::voiture=true mais raccourcis Siri incomplets"; exit 1; }
           else
             { [ "$CLE" = "absente" ] && [ "$INTENTS" = "0" ]; } || { echo "::error::voiture=false mais raccourcis Siri présents"; exit 1; }
+            { [ "$SIGNE" = "absent" ] && [ "$SCENE" = "absent" ]; } || { echo "::error::voiture=false mais écran CarPlay présent"; exit 1; }
           fi
 
       # Aucun iPhone ne doit perdre l'app : minimum iOS de l'app et de ses frameworks inchangé (16.4).

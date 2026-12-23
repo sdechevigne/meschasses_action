@@ -11,7 +11,7 @@ name: Visuels stores et réseaux
 # <dossier>/<appareil>/NN-nom.png — on lance donc un render par langue avec --sortie dans un
 # sous-dossier commun, puis on fusionne).
 #
-# Rendu : conteneur Playwright FIGÉ (mcr.microsoft.com/playwright:v1.56.0-noble), le même qu'en
+# Rendu : conteneur Playwright FIGÉ (mcr.microsoft.com/playwright:v1.65.1-noble), le même qu'en
 # local. Sortie : UN artifact `visuels-<langues>` contenant toutes les langues côte à côte
 # (<langue>/<cible>/NN-<scene>.png), plus la planche de relecture et le rapport.
 #
@@ -81,7 +81,7 @@ jobs:
       actions: read
     container:
       # Image figée par empreinte (repo PUBLIC) : le tag seul peut être republié.
-      image: mcr.microsoft.com/playwright:v1.56.0-noble@sha256:35246d87a7c88ea9b771c65d33171b2611b02a8253b4b12ce6f94376c55f99f2
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
       options: --ipc=host
     steps:
       - name: Checkout monorepo

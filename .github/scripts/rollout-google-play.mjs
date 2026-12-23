@@ -11,6 +11,7 @@
 // (défaut com.meschasses), ACTION, PLAY_USER_FRACTION (si ACTION=fraction).
 
 import { accessToken, makeCall, createEdit, deleteEdit, commitEdit } from './lib/play.mjs';
+import { versionsVoiture } from './lib/android-auto.mjs';
 
 const PACKAGE = process.env.PLAY_PACKAGE_NAME || 'com.meschasses';
 const ACTION = process.env.ACTION;
@@ -42,6 +43,11 @@ async function main() {
     for (const r of releases) console.log(`Piste production : ${r.name || '(sans nom)'} — ${r.status}${r.userFraction ? ` — ${Math.round(r.userFraction * 100)} %` : ''} — ${(r.versionCodes || []).join(', ')}`);
     const staged = releases.find((r) => r.status === 'inProgress' || r.status === 'halted');
     if (!staged) throw new Error('Aucune release par paliers (inProgress/halted) sur la piste production : rien à piloter.');
+    // Une version de test avec Android Auto promue à la main ne s'étend pas ; la mettre en pause reste possible.
+    if (ACTION !== 'halt') {
+      const voiture = versionsVoiture((await call(`${edit}/tracks`)).tracks, staged.versionCodes);
+      if (voiture.length) throw new Error(`Version ${voiture.join(', ')} : test avec Android Auto, jamais en production. La mettre en pause (halt) et publier une version normale.`);
+    }
 
     if (ACTION === 'fraction') { staged.status = 'inProgress'; staged.userFraction = fraction; }
     else if (ACTION === 'halt') { staged.status = 'halted'; }

@@ -1,0 +1,120 @@
+name: Contrôle Android Auto
+
+# Preuve qu'une version Android COMPLÈTE et minifiée (R8) se construit avec l'écran de la voiture, verrou
+# MESCHASSES_ANDROID_AUTO=1. Manuel. Rien n'est publié : signature de débogage, aucune clé de production, aucun
+# envoi à Google, aucun artifact (dépôt PUBLIC : l'APK contient le code de l'application).
+on:
+  workflow_dispatch:
+    inputs:
+      monorepo_ref:
+        description: "Branche (ou SHA complet) du monorepo — vide = branche par défaut"
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: controle-android-auto-${{ inputs.monorepo_ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Seulement pour lire le monorepo (MONOREPO_REPO, CI_PAT_TOKEN) : aucun autre secret n'est lu ici.
+    environment: production
+    permissions:
+      contents: read
+    env:
+      MESCHASSES_ANDROID_AUTO: "1"
+      SENTRY_DISABLE_AUTO_UPLOAD: "true"
+    steps:
+      # Le build Gradle complet manque de place sur le runner sinon (cf. captures-paysage-android.yml).
+      - name: Libérer de la place disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL" || true
+          df -h /
+
+      - name: Checkout monorepo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: ${{ secrets.MONOREPO_REPO }}
+          token: ${{ secrets.CI_PAT_TOKEN }}
+          path: app
+          ref: ${{ inputs.monorepo_ref }}
+
+      - name: Checkout scripts CI
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: ci
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Setup Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: platform-tools
+
+      - name: Install dependencies
+        run: cd app && pnpm install --frozen-lockfile
+
+      # Le prebuild exige ce fichier (expo-notifications). Factice : cette version ne reçoit aucune notification.
+      - name: Projet Android avec le verrou
+        working-directory: app/apps/mobile
+        run: |
+          set -euo pipefail
+          echo '{"project_info":{"project_number":"1","project_id":"factice"},"client":[{"client_info":{"mobilesdk_app_id":"1:1:android:1","android_client_info":{"package_name":"com.meschasses"}},"api_key":[{"current_key":"factice"}]}],"configuration_version":"1"}' > google-services.json
+          npx expo prebuild --platform android --no-install
+          grep -q 'modules/android-auto/natif' android/settings.gradle || { echo "::error::Module Android Auto non relié"; exit 1; }
+
+      - name: Tests Kotlin du module
+        working-directory: app/apps/mobile/android
+        run: |
+          set -euo pipefail
+          ./gradlew :android-auto:testDebugUnitTest --max-workers=2
+          node -e '
+            const fs = require("fs"), d = "../modules/android-auto/natif/android-auto/android/build/test-results/testDebugUnitTest/";
+            let n = 0, ko = 0;
+            for (const f of fs.readdirSync(d).filter((x) => x.endsWith(".xml"))) {
+              const [, t, s, a, b] = fs.readFileSync(d + f, "utf8").match(/tests="(\d+)" skipped="(\d+)" failures="(\d+)" errors="(\d+)"/).map(Number);
+              n += t; ko += s + a + b;
+            }
+            console.log(`Tests Kotlin : ${n} exécutions, ${ko} échec(s) ou ignoré(s)`);
+            process.exit(n > 0 && ko === 0 ? 0 : 1);
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # `release` est signé par la clé de débogage du projet généré ; R8 y est actif (app.json).
+      - name: Version complète minifiée (arm64)
+        working-directory: app/apps/mobile/android
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease -x lintVitalRelease --max-workers=2 \
+            -PreactNativeArchitectures=arm64-v8a "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g"
+          test -s app/build/outputs/mapping/release/mapping.txt || { echo "::error::R8 n'a pas tourné"; exit 1; }
+
+      - name: Contrôle de l'APK
+        run: |
+          set -euo pipefail
+          APK=app/apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          node ci/.github/scripts/verifier-android-auto.mjs present "$APK" "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" | tee -a "$GITHUB_STEP_SUMMARY"
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$SIGNER" verify --print-certs "$APK" | grep -q 'CN=Android Debug' || { echo "::error::Signature inattendue"; exit 1; }
+          echo "APK minifié arm64 : $(du -h "$APK" | cut -f1), signature de débogage" | tee -a "$GITHUB_STEP_SUMMARY"

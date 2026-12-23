@@ -24,9 +24,6 @@ on:
         description: "Id d'un run `Visuels stores et réseaux` réussi — publier aussi les captures (production seulement)"
         required: false
         default: ""
-  push:
-    tags:
-      - "play-v*"
 
 # Repo PUBLIC : le GITHUB_TOKEN n'est utilisé par aucun step (le checkout du
 # monorepo passe par CI_PAT_TOKEN). On lui retire donc TOUT droit sur ce repo.
@@ -67,7 +64,7 @@ jobs:
           repository: ${{ secrets.MONOREPO_REPO }}
           token: ${{ secrets.CI_PAT_TOKEN }}
           path: app
-          # Vide (push de tag, ou champ laissé vide) = branche par défaut du monorepo.
+          # Vide = branche par défaut du monorepo.
           # Passé via `with:` (jamais interpolé dans un `run:`) : pas d'injection shell.
           ref: ${{ inputs.monorepo_ref }}
 

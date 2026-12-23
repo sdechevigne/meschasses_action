@@ -135,6 +135,8 @@ jobs:
             for run in $(echo "$ids" | tr ',' ' '); do
               run="${run## }"; run="${run%% }"
               [ -z "$run" ] && continue
+              # Un id de run est un nombre : rien d'autre ne doit finir dans l'URL de l'API.
+              [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::Id de run invalide « $run » (nombre attendu)."; exit 1; }
               i=$((i + 1))
               echo "→ run $run · $artefact"
               # L'API v4 de download-artifact ne gère pas les listes dynamiques de runs :
@@ -295,19 +297,22 @@ jobs:
         working-directory: app/packages/store-visuals
         env:
           CIBLES: ${{ inputs.cibles }}
+          LANGUES: ${{ inputs.langues }}
         run: |
           [ -n "$CIBLES" ] && ARGS="--cibles $CIBLES" || ARGS=""
           # shellcheck disable=SC2086
           ../../node_modules/.bin/tsx src/cli.ts validate \
-            --sortie "$GITHUB_WORKSPACE/visuels" --langues "${{ inputs.langues }}" $ARGS
+            --sortie "$GITHUB_WORKSPACE/visuels" --langues "$LANGUES" $ARGS
 
       - name: Publication (simulation, aucune écriture)
         if: always()
         working-directory: app/packages/store-visuals
+        env:
+          LANGUES: ${{ inputs.langues }}
         run: |
           for store in apple google; do
             ../../node_modules/.bin/tsx src/cli.ts publish \
-              --sortie "$GITHUB_WORKSPACE/visuels" --langues "${{ inputs.langues }}" --store "$store" \
+              --sortie "$GITHUB_WORKSPACE/visuels" --langues "$LANGUES" --store "$store" \
               >> "$GITHUB_STEP_SUMMARY" || true
           done
 

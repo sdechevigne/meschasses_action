@@ -1,32 +1,53 @@
-// État de la CI du monorepo sur le commit qui part en production (voir verifier-mise-en-prod.mjs).
+// État de la CI mobile du monorepo sur le commit qui part en production (voir verifier-mise-en-prod.mjs).
 // Le plan GitHub du monorepo ne bloque aucune fusion : rien d'autre n'empêche de publier un commit
-// dont les contrôles sont rouges ou n'ont pas fini.
+// dont le contrôle mobile est rouge ou n'a pas fini.
 
-/** Contrôle sans lequel le code mobile n'a pas été vérifié (job de `mobile-ci.yml`). */
+/** Contrôle qui vérifie le code mobile (job de `mobile-ci.yml` : lint, typage, tests, config native). */
 export const CONTROLE_MOBILE = 'Mobile Lint & Type-check';
 
-const ECHECS = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'stale']);
+/** Nombre de commits remontés avant de renoncer. `mobile-ci` tourne sur tout ce qui touche l'app, core ou le lockfile. */
+export const PROFONDEUR_MAX = 50;
+
+const ECHECS = new Set(['failure', 'timed_out', 'action_required', 'startup_failure']);
 
 /**
- * Lit les contrôles (check-runs GitHub) d'un commit.
- * - `ecarts` : raisons de REFUSER la mise en production (contrôle en échec, annulé ou encore en cours).
- * - `avertissements` : à dire sans bloquer (aucun contrôle mobile sur ce commit : il ne touchait pas à l'app).
- * Un même contrôle relancé apparaît plusieurs fois : seule sa dernière exécution compte.
+ * État du contrôle mobile parmi les contrôles (check-runs GitHub) d'un commit :
+ * `succes`, `echec`, `en_cours`, `annule` ou `absent`. Un contrôle relancé apparaît plusieurs fois :
+ * seule sa dernière exécution compte.
  */
-export function controlerCi(checkRuns) {
-  const derniers = new Map();
+export function etatControleMobile(checkRuns) {
+  let dernier = null;
   for (const run of checkRuns) {
-    const vu = derniers.get(run.name);
-    if (!vu || String(run.started_at ?? '') >= String(vu.started_at ?? '')) derniers.set(run.name, run);
+    if (run.name !== CONTROLE_MOBILE) continue;
+    if (!dernier || String(run.started_at ?? '') >= String(dernier.started_at ?? '')) dernier = run;
   }
-  const ecarts = [];
-  for (const run of derniers.values()) {
-    if (run.status !== 'completed') ecarts.push(`« ${run.name} » n'a pas fini (${run.status})`);
-    else if (ECHECS.has(run.conclusion)) ecarts.push(`« ${run.name} » : ${run.conclusion}`);
+  if (!dernier) return 'absent';
+  if (dernier.status !== 'completed') return 'en_cours';
+  if (dernier.conclusion === 'success') return 'succes';
+  if (ECHECS.has(dernier.conclusion)) return 'echec';
+  // cancelled, stale, skipped, neutral : le code n'a pas été vérifié sur ce commit.
+  return 'annule';
+}
+
+/**
+ * Remonte l'historique (premier parent) depuis `sha` jusqu'au dernier commit qui porte le contrôle mobile.
+ * - `absent` : le commit ne touchait pas à l'app (filtre de chemins de `mobile-ci`), on regarde son parent.
+ *   Sans cela, un simple commit de doc posé après un commit mobile rouge ferait passer la production.
+ * - `succes` : ce commit et tous ceux remontés sont sûrs → accepté.
+ * - `echec`, `en_cours`, `annule` : refus. Un contrôle annulé (rafale de push) n'a rien vérifié : le
+ *   relancer sur ce commit, ou publier depuis un commit plus récent dont le contrôle est vert.
+ * `lireControles(sha)` rend les check-runs, `lireParent(sha)` le SHA du premier parent (ou null).
+ */
+export async function verifierCiMobile({ sha, lireControles, lireParent, profondeurMax = PROFONDEUR_MAX }) {
+  let courant = sha;
+  for (let i = 0; i < profondeurMax && courant; i += 1) {
+    const etat = etatControleMobile(await lireControles(courant));
+    const court = courant.slice(0, 9);
+    if (etat === 'succes') return { ok: true, sha: courant, remontes: i };
+    if (etat === 'echec') return { ok: false, sha: courant, raison: `le contrôle « ${CONTROLE_MOBILE} » est en échec sur ${court}` };
+    if (etat === 'en_cours') return { ok: false, sha: courant, raison: `le contrôle « ${CONTROLE_MOBILE} » n'a pas fini sur ${court} : attendre sa fin` };
+    if (etat === 'annule') return { ok: false, sha: courant, raison: `le contrôle « ${CONTROLE_MOBILE} » a été annulé sur ${court} : le relancer, ou publier un commit plus récent au contrôle vert` };
+    courant = await lireParent(courant);
   }
-  const avertissements = [];
-  if (derniers.get(CONTROLE_MOBILE)?.conclusion !== 'success' && !ecarts.some((e) => e.includes(CONTROLE_MOBILE))) {
-    avertissements.push(`aucun contrôle « ${CONTROLE_MOBILE} » réussi sur ce commit (il ne touchait pas à l'app mobile ?)`);
-  }
-  return { ecarts, avertissements };
+  return { ok: false, sha: null, raison: `aucun contrôle « ${CONTROLE_MOBILE} » trouvé sur les ${profondeurMax} derniers commits` };
 }

@@ -2,7 +2,8 @@
 // monorepo, AVANT toute minute de build. Échoue (job rouge) si :
 //   - le build ne part ni de la branche par défaut du monorepo, ni d'un commit
 //     précis (SHA complet) déjà intégré à cette branche ;
-//   - la CI du monorepo est rouge, annulée ou encore en cours sur le commit publié ;
+//   - le contrôle mobile du monorepo est rouge, annulé ou en cours sur le commit publié (ou sur le
+//     dernier commit qui touchait l'app avant lui) ;
 //   - les nouveautés de la version manquent ou sont invalides ;
 //   - la version n'est pas strictement supérieure à celle publiée sur l'App Store.
 //
@@ -17,7 +18,7 @@
 
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { controlerCi } from './lib/ci-commit.mjs';
+import { verifierCiMobile } from './lib/ci-commit.mjs';
 import { compareSemver, readNouveautes } from './lib/nouveautes.mjs';
 
 const APP_JSON = process.env.APP_JSON || 'app/apps/mobile/app.json';
@@ -51,9 +52,9 @@ if (ref) {
   console.log(`Commit précis, intégré à la branche par défaut (${status}).`);
 }
 
-// CI du monorepo sur le commit RÉELLEMENT extrait (celui qui sera construit, pas « le dernier » relu
-// plus tard) : rouge, annulée ou en cours = refus. Le plan GitHub du monorepo ne bloque aucune fusion,
-// et un build de production ne rejoue ni le typage ni les tests.
+// CI mobile du monorepo sur le commit RÉELLEMENT extrait (celui qui sera construit, pas « le dernier »
+// relu plus tard). Le plan GitHub du monorepo ne bloque aucune fusion, et un build de production ne
+// rejoue ni le typage ni les tests. Règles et cas limites : lib/ci-commit.mjs.
 {
   const repo = process.env.MONOREPO_REPO;
   const token = process.env.MONOREPO_TOKEN;
@@ -65,27 +66,33 @@ if (ref) {
     fail(`Commit du monorepo illisible (${e.message}).`);
   }
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
-  const runs = [];
-  let lisible = true;
-  for (let page = 1; page <= 10; page += 1) {
-    const res = await fetch(`https://api.github.com/repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`, { headers });
-    if (res.status === 403 || res.status === 404) {
-      // Jeton sans droit de lecture des contrôles : on ne peut pas conclure. Dit haut et fort, sans
-      // bloquer une mise en production sur un réglage de jeton (droit « Checks : lecture » à ajouter).
-      console.log(`::warning::CI du commit ${sha.slice(0, 9)} illisible (HTTP ${res.status}) : le jeton du monorepo n'a pas le droit de lire les contrôles. Vérifier la CI à la main.`);
-      lisible = false;
-      break;
-    }
+  /** Jeton sans le droit de lire les contrôles : on ne peut pas conclure. */
+  class LectureRefusee extends Error {}
+  const lire = async (chemin) => {
+    const res = await fetch(`https://api.github.com/repos/${repo}/${chemin}`, { headers });
+    if (res.status === 403 || res.status === 404) throw new LectureRefusee(`HTTP ${res.status}`);
     if (!res.ok) fail(`CI du commit illisible (HTTP ${res.status}) : relancer plus tard.`);
-    const lot = (await res.json()).check_runs ?? [];
-    runs.push(...lot);
-    if (lot.length < 100) break;
-  }
-  if (lisible) {
-    const { ecarts, avertissements } = controlerCi(runs);
-    for (const a of avertissements) console.log(`::warning::CI du commit ${sha.slice(0, 9)} : ${a}.`);
-    if (ecarts.length) fail(`Mise en production : la CI du monorepo n'est pas verte sur ${sha.slice(0, 9)} (${ecarts.join(' ; ')}).`);
-    console.log(`CI du monorepo verte sur ${sha.slice(0, 9)} (${runs.length} contrôles).`);
+    return res.json();
+  };
+  const lireControles = async (commit) => {
+    const runs = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const lot = (await lire(`commits/${commit}/check-runs?per_page=100&page=${page}`)).check_runs ?? [];
+      runs.push(...lot);
+      if (lot.length < 100) break;
+    }
+    return runs;
+  };
+  const lireParent = async (commit) => (await lire(`commits/${commit}`)).parents?.[0]?.sha ?? null;
+  try {
+    const res = await verifierCiMobile({ sha, lireControles, lireParent });
+    if (!res.ok) fail(`Mise en production refusée : ${res.raison}.`);
+    console.log(`CI mobile verte sur ${res.sha.slice(0, 9)}${res.remontes ? ` (${res.remontes} commit(s) sans changement mobile depuis)` : ''}.`);
+  } catch (e) {
+    if (!(e instanceof LectureRefusee)) throw e;
+    // Dit haut et fort, sans bloquer une mise en production sur un réglage de jeton : donner au jeton
+    // du monorepo le droit « Checks : lecture », puis cet avertissement disparaît.
+    console.log(`::warning::CI du commit ${sha.slice(0, 9)} illisible (${e.message}) : le jeton du monorepo n'a pas le droit de lire les contrôles. Vérifier la CI à la main.`);
   }
 }
 

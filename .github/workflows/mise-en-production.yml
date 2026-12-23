@@ -156,7 +156,9 @@ jobs:
 
   publier:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # Avec la montre, iOS enchaîne les tests montre (jusqu'à 90 min) puis le build (jusqu'à 150 min),
+    # attente d'une machine en plus : 180 min faisait passer ce job rouge alors que la sortie continuait.
+    timeout-minutes: 330
     # Si des visuels sont demandés, attendre que leur contrôle soit vert.
     needs: [controler-visuels]
     if: ${{ !failure() && !cancelled() }}

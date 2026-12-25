@@ -42,6 +42,10 @@ on:
         description: "Inclure l'app Apple Watch (à décocher seulement pour sortir une version sans la montre)"
         type: boolean
         default: true
+      voiture_ios:
+        description: "iPhone : inclure l'écran CarPlay et les raccourcis Siri (une fois publiés, garder coché à chaque sortie)"
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -176,6 +180,8 @@ jobs:
       # L'app montre est en ligne depuis la 5.0.2 : une sortie iOS sans elle la retire aux utilisateurs.
       # Défaut `true` ici, alors que le workflow iOS garde `false` pour ses builds de test.
       WATCH: ${{ inputs.watch }}
+      # iPhone seulement : Android Auto reste réservé à la piste de test interne.
+      VOITURE_IOS: ${{ inputs.voiture_ios }}
     steps:
       # Repo PUBLIC : la production ne part que de la branche par défaut de CE dépôt.
       - name: Garde branche (production)
@@ -189,7 +195,7 @@ jobs:
           set -euo pipefail
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-          gh workflow run expo-ios-testflight.yml --ref "$REF" -f destination=production -f monorepo_ref="$COMMIT" -f fiche="$FICHE" -f visuels_run="$VISUELS_RUN" -f watch="$WATCH"
+          gh workflow run expo-ios-testflight.yml --ref "$REF" -f destination=production -f monorepo_ref="$COMMIT" -f fiche="$FICHE" -f visuels_run="$VISUELS_RUN" -f watch="$WATCH" -f voiture="$VOITURE_IOS"
           gh workflow run expo-android-play.yml --ref "$REF" -f destination=production -f monorepo_ref="$COMMIT" -f fiche="$FICHE" -f visuels_run="$VISUELS_RUN"
 
           # Retrouve le run créé par ce dispatch (premier run workflow_dispatch

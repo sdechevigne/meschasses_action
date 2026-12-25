@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       voiture:
-        description: "Inclure les raccourcis Siri « Navigation vers la chasse » et l'écran CarPlay (essai en voiture). Test seulement, refusé en production."
+        description: "Inclure les raccourcis Siri « Navigation vers la chasse » et l'écran CarPlay. Autorisé en production depuis le 2026-12-25 (essayé en voiture, build 976) ; une fois publié, le garder coché à chaque sortie."
         type: boolean
         default: false
 
@@ -43,7 +43,7 @@ concurrency:
   # Builds de test : un groupe par code testé (monorepo_ref), pour que deux branches ne
   # s'annulent plus entre elles (n° de build = run_number, donc sans collision).
   # Production : un seul groupe, jamais annulé.
-  group: expo-ios-testflight-${{ inputs.destination || 'test' }}${{ inputs.destination != 'production' && format('-{0}', inputs.monorepo_ref || github.ref) || '' }}${{ inputs.voiture == true && '-voiture' || '' }}
+  group: expo-ios-testflight-${{ inputs.destination || 'test' }}${{ inputs.destination != 'production' && format('-{0}', inputs.monorepo_ref || github.ref) || '' }}${{ inputs.voiture == true && inputs.destination != 'production' && '-voiture' || '' }}
   cancel-in-progress: ${{ inputs.destination != 'production' }}
 
 jobs:
@@ -64,11 +64,6 @@ jobs:
           echo "::error::La production ne se lance que depuis la branche par défaut de ce dépôt."
           exit 1
 
-      - name: Garde voiture (jamais en production)
-        if: inputs.voiture == true && inputs.destination == 'production'
-        run: |
-          echo "::error::L'option voiture (raccourcis Siri, écran CarPlay) est réservée aux builds de test."
-          exit 1
       - name: Checkout monorepo (package.json mobile seul)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

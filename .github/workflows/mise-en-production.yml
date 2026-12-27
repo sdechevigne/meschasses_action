@@ -167,7 +167,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout monorepo (version de l'app)
+      - name: Checkout monorepo (version et nouveautés)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -175,7 +175,9 @@ jobs:
           token: ${{ secrets.CI_PAT_TOKEN }}
           path: app
           ref: ${{ inputs.commit }}
-          sparse-checkout: apps/mobile/app.json
+          sparse-checkout: |
+            apps/mobile/app.json
+            apps/mobile/store/nouveautes
           sparse-checkout-cone-mode: false
 
       - name: Checkout scripts CI

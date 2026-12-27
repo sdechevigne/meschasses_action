@@ -45,6 +45,13 @@ test('retrait sans motif, ou profil mal écrit : refusé', () => {
   }
 });
 
+test('nouveautés qui annoncent CarPlay ou Siri, absents de la sortie : refusé', () => {
+  const nouveautes = '- CarPlay (iPhone) : lieux du jour.';
+  assert.equal(controlerVoiture({ profil: jamais, voiture: false, version: '5.3.0', nouveautes }).ok, false);
+  assert.equal(controlerVoiture({ profil: retire, voiture: false, version: '5.3.0', nouveautes }).ok, false);
+  assert.equal(controlerVoiture({ profil: publie, voiture: true, version: '5.3.0', nouveautes }).ok, true);
+});
+
 test('comparaison par nombre : 5.10.0 suit 5.2.1', () => assert.equal(cas(publie, true, '5.10.0').ok, true));
 
 test('le profil du dépôt est lisible', () => {

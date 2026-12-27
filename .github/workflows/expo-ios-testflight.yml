@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       voiture:
-        description: "Inclure les raccourcis Siri « Navigation vers la chasse » et l'écran CarPlay. Autorisé en production depuis le 2026-12-25 (essayé en voiture, build 976) ; une fois publié, le garder coché à chaque sortie."
+        description: "Inclure les raccourcis Siri « Navigation vers la chasse » et l'écran CarPlay. Autorisé en production depuis le 2026-12-25 (essayé en voiture, build 976) ; contrôlé en production contre .github/profils/voiture-ios.json."
         type: boolean
         default: false
 
@@ -224,7 +224,10 @@ jobs:
           ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID || 'com.meschasses' }}
           CHECK_ONLY: "1"
           PUBLIER_FICHE: ${{ inputs.fiche == true && '1' || '0' }}
+          VOITURE: ${{ inputs.voiture == true }}
         run: |
+          set -euo pipefail
+          node ci/.github/scripts/verifier-profil-voiture.mjs | tee -a "$GITHUB_STEP_SUMMARY"
           node ci/.github/scripts/verifier-mise-en-prod.mjs
           node ci/.github/scripts/publish-app-store.mjs
 
@@ -576,13 +579,19 @@ jobs:
           APP=$(find "$TMP/Payload" -maxdepth 1 -type d -name '*.app' | head -1)
           [ -n "$APP" ] || { echo "::error::App introuvable dans le .ipa"; exit 1; }
           CLE=$(/usr/libexec/PlistBuddy -c 'Print :MCNavigationIntents' "$APP/Info.plist" 2>/dev/null || echo absente)
+          # Raccourcis attendus = ceux que le code propose à Siri : un raccourci ajouté est contrôlé sans toucher ici.
+          ATTENDUS=$(grep -hoE 'intent: [A-Za-z]+\(' app/apps/mobile/navigation-intents/*.swift | sed -E 's/intent: ([A-Za-z]+)\(/\1/' | sort -u)
+          for i in GoToHuntMeetingIntent GoToPostParkingIntent; do
+            grep -qx "$i" <<< "$ATTENDUS" || { echo "::error::Raccourci $i absent du code"; exit 1; }
+          done
+          TOTAL=$(wc -l <<< "$ATTENDUS" | tr -d ' ')
           INTENTS=0
           if [ -d "$APP/Metadata.appintents" ]; then
-            for i in GoToHuntMeetingIntent GoToPostParkingIntent; do
+            for i in $ATTENDUS; do
               if grep -rqa "$i" "$APP/Metadata.appintents"; then INTENTS=$((INTENTS + 1)); fi
             done
           fi
-          echo "Raccourcis Siri : clé $CLE, $INTENTS sur 2 déclarés" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Raccourcis Siri : clé $CLE, $INTENTS sur $TOTAL déclarés" | tee -a "$GITHUB_STEP_SUMMARY"
 
           DROIT=com.apple.developer.carplay-driving-task
           SCENES=:UIApplicationSceneManifest:UISceneConfigurations
@@ -605,7 +614,7 @@ jobs:
             { [ "$SIGNE" = "true" ] && [ "$PROFIL" = "true" ]; } || { echo "::error::voiture=true mais droit CarPlay absent de la signature ou du profil"; exit 1; }
             case "$SCENE" in *.CarPlaySceneDelegate) ;; *) echo "::error::voiture=true mais scène CarPlay absente"; exit 1 ;; esac
             [ "$TEXTES" = "2" ] || { echo "::error::voiture=true mais textes CarPlay incomplets"; exit 1; }
-            { [ "$CLE" = "true" ] && [ "$INTENTS" = "2" ]; } || { echo "::error::voiture=true mais raccourcis Siri incomplets"; exit 1; }
+            { [ "$CLE" = "true" ] && [ "$INTENTS" = "$TOTAL" ]; } || { echo "::error::voiture=true mais raccourcis Siri incomplets"; exit 1; }
           else
             { [ "$CLE" = "absente" ] && [ "$INTENTS" = "0" ]; } || { echo "::error::voiture=false mais raccourcis Siri présents"; exit 1; }
             { [ "$SIGNE" = "absent" ] && [ "$SCENE" = "absent" ]; } || { echo "::error::voiture=false mais écran CarPlay présent"; exit 1; }

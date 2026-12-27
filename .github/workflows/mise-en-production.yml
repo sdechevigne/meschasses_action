@@ -43,7 +43,7 @@ on:
         type: boolean
         default: true
       voiture_ios:
-        description: "iPhone : inclure l'écran CarPlay et les raccourcis Siri (une fois publiés, garder coché à chaque sortie)"
+        description: "iPhone : inclure l'écran CarPlay et les raccourcis Siri (contrôlé contre .github/profils/voiture-ios.json : un oubli arrête tout avant le build)"
         type: boolean
         default: false
 
@@ -158,14 +158,47 @@ jobs:
               >> "$GITHUB_STEP_SUMMARY"
           done
 
+  # CarPlay et Siri : la case doit dire la même chose que le profil versionné. Ici, et pas seulement dans le
+  # workflow iOS : sinon Android partirait en production avant que l'iPhone ne soit refusé.
+  controler-voiture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout monorepo (version de l'app)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: ${{ secrets.MONOREPO_REPO }}
+          token: ${{ secrets.CI_PAT_TOKEN }}
+          path: app
+          ref: ${{ inputs.commit }}
+          sparse-checkout: apps/mobile/app.json
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout scripts CI
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: ci
+
+      - name: CarPlay et Siri, case et profil d'accord
+        env:
+          VOITURE: ${{ inputs.voiture_ios == true }}
+        run: |
+          set -euo pipefail
+          node ci/.github/scripts/verifier-profil-voiture.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
   publier:
     runs-on: ubuntu-latest
     # Avec la montre, iOS enchaîne les tests montre (jusqu'à 90 min) puis le build (jusqu'à 150 min),
     # attente d'une machine en plus : 180 min faisait passer ce job rouge alors que la sortie continuait.
     timeout-minutes: 330
     # Si des visuels sont demandés, attendre que leur contrôle soit vert.
-    needs: [controler-visuels]
-    if: ${{ !failure() && !cancelled() }}
+    needs: [controler-visuels, controler-voiture]
+    if: ${{ !failure() && !cancelled() && needs.controler-voiture.result == 'success' }}
     permissions:
       actions: write
     env:

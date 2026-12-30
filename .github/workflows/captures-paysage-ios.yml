@@ -37,11 +37,6 @@ on:
         description: "Appareils à lancer, séparés par « , » (iphone-pro, iphone-petit, ipad-pro-11). Vide = tous"
         required: false
         default: ""
-      defilement:
-        description: "Seconde capture de chaque écran après défilement (revue avant version, en portrait)"
-        required: false
-        type: boolean
-        default: false
       app_run_id:
         description: "Réutiliser l'app simulateur d'un run précédent (id du run, < 24 h) au lieu de recompiler"
         required: false
@@ -267,7 +262,6 @@ jobs:
           APPAREILS: ${{ matrix.appareil.motif }}
           ORIENTATION: ${{ inputs.orientation }}
           LOTS: ${{ inputs.lots }}
-          BAS: ${{ inputs.defilement && '1' || '' }}
           MAESTRO_CLI_NO_ANALYTICS: "1"
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: |

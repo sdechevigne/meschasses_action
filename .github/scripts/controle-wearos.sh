@@ -19,21 +19,33 @@ verifier() {
   adb shell pidof "$APP" > /dev/null || { echo "::error::L'app n'est plus ouverte ($1)"; exit 1; }
 }
 
+premier_plan() {
+  adb shell dumpsys activity activities | grep -iE 'ResumedActivity' | grep "$APP/" > /dev/null
+}
+
 lancer() {
   adb shell am force-stop "$APP"
   adb shell input keyevent KEYCODE_WAKEUP
-  adb shell am start -W -n "$APP/$ECRAN"
-  sleep 12
+  # L'assistant d'une montre neuve peut passer devant l'app juste après le démarrage : on relance.
+  local essai
+  for essai in 1 2 3 4 5 6; do
+    adb shell am start -W -n "$APP/$ECRAN"
+    sleep 12
+    premier_plan && break
+    echo "Essai $essai : au premier plan $(adb shell dumpsys activity activities | grep -iE 'ResumedActivity' | head -2)"
+  done
   photo "$1"
   verifier "$1"
-  adb shell dumpsys activity activities | grep -iE 'ResumedActivity' | grep -q "$APP" \
-    || { echo "::error::L'app n'est pas au premier plan ($1)"; exit 1; }
+  premier_plan || { echo "::error::L'app n'est pas au premier plan ($1)"; exit 1; }
 }
 
 # Hors réseau : l'app ne doit joindre aucun serveur pendant le contrôle.
 adb shell svc wifi disable || true
 adb shell svc data disable || true
 adb shell settings put system screen_off_timeout 1800000
+adb shell settings put global device_provisioned 1
+adb shell settings put secure user_setup_complete 1
+sleep 45
 adb logcat -b crash -c
 adb install -r "$APK_PATH"
 

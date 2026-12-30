@@ -48,6 +48,8 @@ adb shell settings put secure user_setup_complete 1
 sleep 45
 adb logcat -b crash -c
 adb install -r "$APK_PATH"
+# La demande d'autorisation du premier lancement couvre l'app : accordée d'avance.
+[ "$API" -lt 33 ] || adb shell pm grant "$APP" android.permission.POST_NOTIFICATIONS
 
 lancer demarrage
 adb shell settings put system font_scale 1.24

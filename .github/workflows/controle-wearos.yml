@@ -2,7 +2,7 @@ name: Contrôle Wear OS
 
 # Lance la VRAIE version Wear OS minifiée (celle que Google reçoit, R8 compris) sur une montre simulée, sans montre
 # physique : démarrage, plantages, écrans et tuile. Manuel. Rien n'est publié : clé de signature jetable, configuration
-# Firebase factice, montre hors réseau (aucun appel à la production), aucun APK en artifact (dépôt PUBLIC).
+# Firebase factice, adresse de serveur fictive (aucun appel à la production), aucun APK en artifact (dépôt PUBLIC).
 on:
   workflow_dispatch:
     inputs:
@@ -61,6 +61,11 @@ jobs:
           echo "Commit monorepo : $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           keytool -genkeypair -keystore release.keystore -storepass jetable -keypass jetable -alias jetable \
             -keyalg RSA -keysize 2048 -validity 2 -dname CN=controle
+          # Aucun appel à la production : adresse de serveur qui n'existe pas (couper le Wi-Fi de l'émulateur ne suffit pas).
+          CONFIG=../web/src/services/supabaseConfig.ts
+          sed -i "s#^export const SUPABASE_URL = .*#export const SUPABASE_URL = 'https://controle.invalid';#" "$CONFIG"
+          grep -q "'https://controle.invalid'" "$CONFIG"
+          if grep -q "'https://[^']*meschasses" "$CONFIG"; then echo "::error::Adresse de production encore présente"; exit 1; fi
           CLE=$(printf 'A%038d' 0)
           jq -n --arg cle "$CLE" '{project_info:{project_number:"123456789012",project_id:"factice"},client:[{client_info:{mobilesdk_app_id:"1:123456789012:android:0123456789abcdef",android_client_info:{package_name:"com.meschasses"}},api_key:[{current_key:$cle}]}],configuration_version:"1"}' \
             > app/google-services.json

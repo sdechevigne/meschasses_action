@@ -39,7 +39,7 @@ lancer() {
   premier_plan || { echo "::error::L'app n'est pas au premier plan ($1)"; exit 1; }
 }
 
-# Hors réseau : l'app ne doit joindre aucun serveur pendant le contrôle.
+# Wi-Fi et données coupés, mais l'émulateur garde un accès : l'isolement vient de l'adresse fictive posée au build.
 adb shell svc wifi disable || true
 adb shell svc data disable || true
 adb shell settings put system screen_off_timeout 1800000

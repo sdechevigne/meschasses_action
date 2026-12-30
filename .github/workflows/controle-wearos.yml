@@ -77,8 +77,9 @@ jobs:
           WEAROS_SENTRY_DSN: https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/1
         run: |
           set -euo pipefail
-          # Maven Central refuse parfois un téléchargement (429) : un second essai.
-          construire() { apps/wearos/scripts/wear.sh build :app:assembleRelease -Pmeschasses.requireGoogleServices=true; }
+          # Maven Central refuse parfois un téléchargement (429) : un second essai. Sans lintDebug, inutile ici et qui tire les
+          # dépendances de test.
+          construire() { apps/wearos/scripts/wear.sh build :app:assembleRelease -x :app:lintDebug -Pmeschasses.requireGoogleServices=true; }
           construire || { sleep 60; construire; }
           cp apps/wearos/app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/montre.apk"
 

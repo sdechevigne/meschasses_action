@@ -1,0 +1,114 @@
+name: Contrôle Wear OS
+
+# Lance la VRAIE version Wear OS minifiée (celle que Google reçoit, R8 compris) sur une montre simulée, sans montre
+# physique : démarrage, plantages, écrans et tuile. Manuel. Rien n'est publié : clé de signature jetable, configuration
+# Firebase factice, montre hors réseau (aucun appel à la production), aucun APK en artifact (dépôt PUBLIC).
+on:
+  workflow_dispatch:
+    inputs:
+      monorepo_ref:
+        description: "Branche (ou SHA complet) du monorepo — vide = branche par défaut"
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: controle-wearos-${{ inputs.monorepo_ref }}
+  cancel-in-progress: true
+
+jobs:
+  montre:
+    name: Wear OS ${{ matrix.montre.nom }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Seulement pour lire le monorepo (MONOREPO_REPO, CI_PAT_TOKEN) : aucun autre secret n'est lu ici.
+    environment: production
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        montre:
+          # Wear OS 3 = minimum accepté (minSdk 30) ; Wear OS 6 = la plus récente.
+          - { nom: "3", api: 30, cible: android-wear, arch: x86, profil: wearos_small_round }
+          - { nom: "6", api: 36, cible: android-wear-signed, arch: x86_64, profil: wearos_large_round }
+    steps:
+      - name: Libérer de la place disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL" || true
+          df -h /
+
+      - name: Checkout monorepo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: ${{ secrets.MONOREPO_REPO }}
+          token: ${{ secrets.CI_PAT_TOKEN }}
+          path: app
+          ref: ${{ inputs.monorepo_ref }}
+
+      - name: Checkout scripts CI
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: ci
+
+      - name: Clé jetable et Firebase factice
+        working-directory: app/apps/wearos
+        run: |
+          set -euo pipefail
+          echo "Commit monorepo : $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          keytool -genkeypair -keystore release.keystore -storepass jetable -keypass jetable -alias jetable \
+            -keyalg RSA -keysize 2048 -validity 2 -dname CN=controle
+          CLE=$(printf 'A%038d' 0)
+          jq -n --arg cle "$CLE" '{project_info:{project_number:"123456789012",project_id:"factice"},client:[{client_info:{mobilesdk_app_id:"1:123456789012:android:0123456789abcdef",android_client_info:{package_name:"com.meschasses"}},api_key:[{current_key:$cle}]}],configuration_version:"1"}' \
+            > app/google-services.json
+
+      # Suivi des plantages armé comme en production (c'est lui qui a fait refuser la version 3000008), adresse factice.
+      - name: Version minifiée signée
+        working-directory: app
+        env:
+          CI: "1"
+          WEAROS_KEYSTORE_FILE: ../release.keystore
+          WEAROS_KEYSTORE_PASSWORD: jetable
+          WEAROS_KEY_ALIAS: jetable
+          WEAROS_KEY_PASSWORD: jetable
+          WEAROS_SENTRY_DSN: https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/1
+        run: |
+          set -euo pipefail
+          apps/wearos/scripts/wear.sh build :app:assembleRelease -Pmeschasses.requireGoogleServices=true
+          cp apps/wearos/app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/montre.apk"
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Contrôle sur la montre simulée
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK_PATH: ${{ github.workspace }}/montre.apk
+          SORTIE: ${{ github.workspace }}/captures
+        with:
+          api-level: ${{ matrix.montre.api }}
+          target: ${{ matrix.montre.cible }}
+          arch: ${{ matrix.montre.arch }}
+          profile: ${{ matrix.montre.profil }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash ci/.github/scripts/controle-wearos.sh
+
+      - name: Artifact captures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wearos-${{ matrix.montre.nom }}
+          path: captures/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Nettoyage
+        if: always()
+        run: rm -f montre.apk app/apps/wearos/release.keystore app/apps/wearos/app/google-services.json

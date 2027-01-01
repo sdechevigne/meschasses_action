@@ -130,6 +130,8 @@ jobs:
           # qui porte son nom (ex. visuels-fr/). On fusionne : l'arborescence
           # interne est <langue>/<cible>/NN-<scene>.png + publication.json/rapport.json.
           for d in visuels-brut/*/; do cp -r "$d"/. visuels/; done
+          # Un manifeste d'envoi venu d'un autre run ne prouve pas que ces visuels sont en ligne.
+          rm -f visuels/publication.json
           # Langues présentes = sous-dossiers de visuels/ (hors fichiers racine).
           langues=$(find visuels -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort | paste -sd, -)
           if [ -z "$langues" ]; then

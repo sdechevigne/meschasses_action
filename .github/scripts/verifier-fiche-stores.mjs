@@ -42,13 +42,15 @@ function comparer(titre, actuel, attendu) {
   }
 }
 
-let fiches = null;
+let apple = null;
+let google = null;
 if (existsSync(FICHE_MODULE)) {
   try {
     const mod = await importerModuleFiche();
     if (mod.langues(FICHE_DIR).length) {
-      fiches = chargerFiches(mod, FICHE_DIR);
-      console.log(`Fiche du dépôt : ${Object.keys(fiches).join(', ')}.`);
+      apple = chargerFiches(mod, FICHE_DIR, 'apple');
+      google = chargerFiches(mod, FICHE_DIR, 'google');
+      console.log(`Fiche du dépôt : App Store ${Object.keys(apple).join(', ')} ; Google Play ${Object.keys(google).join(', ')}.`);
     } else {
       console.log(`::warning::Aucune langue dans ${FICHE_DIR} : textes des stores seulement.`);
     }
@@ -70,7 +72,7 @@ try {
   const { version, fiche } = await lireFicheAppStore(api, apps.data[0].id);
   console.log(`\n=== App Store (version ${version}) ===`);
   imprimer('App Store', fiche);
-  comparer('App Store', fiche, fiches && restreindre(fiches, CHAMPS_APP_STORE));
+  comparer('App Store', fiche, apple && restreindre(apple, CHAMPS_APP_STORE));
 } catch (e) {
   echec = true;
   console.log(`::error::App Store : ${e.message}`);
@@ -84,7 +86,7 @@ try {
     const fiche = await lireFichePlay(call, edit);
     console.log('\n=== Google Play ===');
     imprimer('Google Play', fiche);
-    comparer('Google Play', fiche, fiches && restreindre(fiches, CHAMPS_PLAY));
+    comparer('Google Play', fiche, google && restreindre(google, CHAMPS_PLAY));
   } finally {
     await deleteEdit(call, edit);
   }

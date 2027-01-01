@@ -9,7 +9,7 @@
 
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { notesForLocale } from './nouveautes.mjs';
+import { langueDeLocale, notesForLocale } from './nouveautes.mjs';
 
 export const FICHE_DIR = process.env.FICHE_DIR || 'app/apps/mobile/store/fiche';
 export const FICHE_MODULE = process.env.FICHE_MODULE || `${FICHE_DIR}/fiche.mjs`;
@@ -21,14 +21,15 @@ export async function importerModuleFiche(chemin = FICHE_MODULE) {
   return import(pathToFileURL(resolve(chemin)).href);
 }
 
-/** { [locale]: fiche } pour toutes les langues du dossier ; lève si une fiche est invalide. */
-export function chargerFiches(mod, dir) {
+/** { [locale]: fiche } d'un store (`apple` ou `google`, leurs codes diffèrent) ; lève si une fiche est invalide. */
+export function chargerFiches(mod, dir, store) {
+  if (store !== 'apple' && store !== 'google') throw new Error(`Store inconnu : ${store}`);
   const fiches = {};
   const erreurs = [];
   for (const langue of mod.langues(dir)) {
     const fiche = mod.lireFiche(dir, langue);
     erreurs.push(...mod.verifierFiche(langue, fiche));
-    for (const locale of mod.LOCALES[langue] || []) fiches[locale] = fiche;
+    for (const locale of mod.LOCALES[langue]?.[store] || []) fiches[locale] = fiche;
   }
   if (erreurs.length) throw new Error(`Fiche store invalide :\n- ${erreurs.join('\n- ')}`);
   if (!Object.keys(fiches).length) throw new Error(`Aucune fiche store dans ${dir}.`);
@@ -43,7 +44,7 @@ export function champsAppStore(f) {
 }
 
 export function champsPlay(f) {
-  return { title: f.nom, shortDescription: f['description-courte'], fullDescription: f.description };
+  return { title: f.nom, shortDescription: f['description-courte'], fullDescription: f['description-google'] };
 }
 
 export function planAppStore(existantes, fiches) {
@@ -54,7 +55,7 @@ export function planAppStore(existantes, fiches) {
 }
 
 export function verifierPublication(fiches, notes, version) {
-  const langues = [...new Set(Object.keys(fiches).map((l) => l.slice(0, 2).toLowerCase()))];
+  const langues = [...new Set(Object.keys(fiches).map(langueDeLocale))];
   const manquantes = langues.filter((langue) => !notes || !notesForLocale(notes, langue));
   if (manquantes.length) {
     throw new Error(
@@ -209,6 +210,6 @@ export const CHAMPS_PLAY = ['nom', 'description-courte', 'description'];
 
 export function restreindre(fiches, champs) {
   return Object.fromEntries(
-    Object.entries(fiches).map(([locale, f]) => [locale, Object.fromEntries(champs.map((c) => [c, f[c]]))])
+    Object.entries(fiches).map(([locale, f]) => [locale, Object.fromEntries(champs.map((c) => [c, (champs === CHAMPS_PLAY && f[`${c}-google`]) || f[c]]))])
   );
 }

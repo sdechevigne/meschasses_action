@@ -27,37 +27,24 @@ on:
         required: false
         default: ""
       langues:
-        description: "Langues, séparées par « , » (ex. fr,en)"
+        description: "Langues, séparées par « , » (ex. fr,en,de)"
         required: false
-        default: "fr,en"
+        default: "fr,en,de,es,it,nl,pt,sv,da,nb,fi,pl"
       cibles:
         description: "Cibles, séparées par « , » (vide = cibles des stores)"
         required: false
         default: ""
-      # Un ou plusieurs ids de runs `Captures App Store` séparés par « , ». Chaque run peut couvrir
-      # un ou plusieurs simulateurs (iPhone + iPad) ; les artifacts sont fusionnés.
-      run_captures_ios_fr:
-        description: "Id(s) de run `Captures App Store` pour le FR (vide = FR non rendu)"
+      # Une entrée par famille, pour N langues : « fr=111,112 de=113 » (langue=ids de runs, séparés par des espaces).
+      run_captures_ios:
+        description: "Runs `Captures App Store` par langue, ex. « fr=111,112 de=113 »"
         required: false
         default: ""
-      run_captures_ios_en:
-        description: "Id(s) de run `Captures App Store` pour l'EN (vide = EN non rendu)"
+      run_captures_android:
+        description: "Runs `Captures Android` par langue, ex. « fr=221 de=222 »"
         required: false
         default: ""
-      run_captures_android_fr:
-        description: "Id(s) de run `Captures Android` pour le FR"
-        required: false
-        default: ""
-      run_captures_android_en:
-        description: "Id(s) de run `Captures Android` pour l'EN"
-        required: false
-        default: ""
-      run_captures_web_fr:
-        description: "Id(s) de run `Captures app web` pour le FR (vide = site-web ignoré)"
-        required: false
-        default: ""
-      run_captures_web_en:
-        description: "Id(s) de run `Captures app web` pour l'EN"
+      run_captures_web:
+        description: "Runs `Captures app web` par langue (vide = site-web ignoré)"
         required: false
         default: ""
 
@@ -71,7 +58,7 @@ concurrency:
 jobs:
   rendu:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     # Les secrets MONOREPO_REPO et CI_PAT_TOKEN vivent dans l'environnement `production`
     # (cf. docs/claude/ci.md §environnement) : sans lui, le checkout du monorepo échoue
     # avec « Input required and not supplied: token » (vécu le 2026-11-28, run 46123613992).
@@ -112,12 +99,15 @@ jobs:
       - name: Provenance des runs de captures
         shell: bash
         env:
-          IOS: "${{ inputs.run_captures_ios_fr }},${{ inputs.run_captures_ios_en }}"
-          ANDROID: "${{ inputs.run_captures_android_fr }},${{ inputs.run_captures_android_en }}"
-          WEB: "${{ inputs.run_captures_web_fr }},${{ inputs.run_captures_web_en }}"
+          IOS: ${{ inputs.run_captures_ios }}
+          ANDROID: ${{ inputs.run_captures_android }}
+          WEB: ${{ inputs.run_captures_web }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # « fr=111,112 de=113 » → « 111,112,113 »
+          ids() { echo "$1" | tr ' ' '\n' | sed -n 's/^[a-z][a-z]=//p' | paste -sd, -; }
+          IOS=$(ids "$IOS"); ANDROID=$(ids "$ANDROID"); WEB=$(ids "$WEB")
           RUN_IDS="$IOS" WORKFLOWS_ATTENDUS=captures-app-store.yml node ci/.github/scripts/verifier-provenance-run.mjs
           RUN_IDS="$ANDROID" WORKFLOWS_ATTENDUS=captures-android.yml node ci/.github/scripts/verifier-provenance-run.mjs
           RUN_IDS="$WEB" WORKFLOWS_ATTENDUS=captures-web.yml node ci/.github/scripts/verifier-provenance-run.mjs
@@ -128,12 +118,9 @@ jobs:
         # bash explicite : le défaut `sh` de l'image Playwright ne connaît pas `set -o pipefail`.
         shell: bash
         env:
-          IOS_FR: ${{ inputs.run_captures_ios_fr }}
-          IOS_EN: ${{ inputs.run_captures_ios_en }}
-          AND_FR: ${{ inputs.run_captures_android_fr }}
-          AND_EN: ${{ inputs.run_captures_android_en }}
-          WEB_FR: ${{ inputs.run_captures_web_fr }}
-          WEB_EN: ${{ inputs.run_captures_web_en }}
+          IOS: ${{ inputs.run_captures_ios }}
+          ANDROID: ${{ inputs.run_captures_android }}
+          WEB: ${{ inputs.run_captures_web }}
           LANGUES: ${{ inputs.langues }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -142,7 +129,7 @@ jobs:
           # Pour chaque entrée « famille / langue » : liste d'ids de runs, nom d'artifact à
           # chercher, dossier cible. `jq` est présent dans l'image Playwright.
           telecharger() {
-            # $1 = langue (fr/en), $2 = famille (ios/android/web), $3 = ids (liste ", ")
+            # $1 = langue, $2 = famille (ios/android/web), $3 = ids (liste ", ")
             local langue="$1" famille="$2" ids="$3"
             [ -z "$ids" ] && return 0
             local artefact="captures-app-store-$langue"
@@ -181,26 +168,16 @@ jobs:
               (cd "$tmp_dir" && python3 -c "import zipfile; zipfile.ZipFile('a.zip').extractall('.')" && rm a.zip)
             done
           }
+          # Ids d'une langue dans « fr=111,112 de=113 » (vide si absente).
+          ids_de() { echo "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | paste -sd, -; }
           # Toutes les langues demandées : on ne télécharge que celles pour lesquelles un id est fourni.
           for langue in $(echo "$LANGUES" | tr ',' ' '); do
             langue="${langue## }"; langue="${langue%% }"
             [ -z "$langue" ] && continue
-            case "$langue" in
-              fr)
-                telecharger fr ios "$IOS_FR"
-                telecharger fr android "$AND_FR"
-                telecharger fr web "$WEB_FR"
-                ;;
-              en)
-                telecharger en ios "$IOS_EN"
-                telecharger en android "$AND_EN"
-                telecharger en web "$WEB_EN"
-                ;;
-              *)
-                echo "::error::Langue inconnue « $langue » (fr, en attendus)."
-                exit 1
-                ;;
-            esac
+            [[ "$langue" =~ ^[a-z]{2}$ ]] || { echo "::error::Langue invalide « $langue »."; exit 1; }
+            telecharger "$langue" ios "$(ids_de "$langue" "$IOS")"
+            telecharger "$langue" android "$(ids_de "$langue" "$ANDROID")"
+            telecharger "$langue" web "$(ids_de "$langue" "$WEB")"
           done
 
       - name: Ranger et contrôler les captures (par langue)

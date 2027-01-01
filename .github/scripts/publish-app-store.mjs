@@ -43,6 +43,10 @@ const BUNDLE_ID = process.env.ASC_BUNDLE_ID;
 const BUILD_NUMBER = process.env.BUILD_NUMBER;
 const APP_JSON = process.env.APP_JSON || 'app/apps/mobile/app.json';
 const NOUVEAUTES_DIR = process.env.NOUVEAUTES_DIR || 'app/apps/mobile/store/nouveautes';
+// Monorepo d'où vient l'outil des visuels (reprise : branche par défaut, pour profiter d'une correction).
+const OUTIL_VISUELS = process.env.OUTIL_VISUELS || 'app';
+// Retire d'abord la demande en attente de CETTE version, pour la compléter : input `retirer` de soumettre-app-store.yml.
+const RETIRER_DEMANDE = process.env.RETIRER_DEMANDE === '1';
 const COMMIT_ATTENDU = (process.env.COMMIT_ATTENDU || '').trim();
 const POLL_TIMEOUT_SEC = Number(process.env.POLL_TIMEOUT_SEC || 2700);
 
@@ -65,7 +69,7 @@ const api = createAscClient({
 // Éditable : on peut la (ré)utiliser pour cette soumission.
 const EDITABLE = ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'];
 // En cours chez Apple : une nouvelle soumission est impossible tant qu'elle n'est
-// pas publiée ou retirée. On ne la retire JAMAIS automatiquement.
+// pas publiée ou retirée. On ne la retire JAMAIS automatiquement (seulement sur RETIRER_DEMANDE=1).
 const IN_FLIGHT = [
   'READY_FOR_REVIEW',
   'WAITING_FOR_REVIEW',
@@ -75,6 +79,35 @@ const IN_FLIGHT = [
   'PENDING_APPLE_RELEASE',
   'PROCESSING_FOR_APP_STORE',
 ];
+
+/** Retire la demande de validation de `version` si Apple ne l'a pas commencée ; rend les versions relues. */
+async function retirerDemande(appId, versions, version, lireVersions) {
+  const enAttente = (v) =>
+    v.attributes.versionString === version && v.attributes.appStoreState === 'WAITING_FOR_REVIEW';
+  const cible = versions.find(enAttente);
+  if (!cible) {
+    throw new Error(`Aucune demande de la version ${version} en attente chez Apple : rien à retirer (examen déjà commencé ?).`);
+  }
+  const demandes = (
+    await api(`/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=WAITING_FOR_REVIEW&limit=1`)
+  ).data;
+  const id = demandes?.[0]?.id;
+  if (!id) throw new Error('Demande de validation introuvable chez Apple.');
+  await api(`/reviewSubmissions/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ data: { type: 'reviewSubmissions', id, attributes: { canceled: true } } }),
+  });
+  for (let essai = 0; essai < 40; essai++) {
+    await sleep(15_000);
+    const relues = await lireVersions();
+    const etat = relues.find((v) => v.id === cible.id)?.attributes.appStoreState;
+    if (EDITABLE.includes(etat)) {
+      console.log(`Demande de la version ${version} retirée (${etat}).`);
+      return relues;
+    }
+  }
+  throw new Error(`Retrait demandé, mais la version ${version} n'est pas redevenue modifiable après 10 min : relancer sans retrait.`);
+}
 
 async function main() {
   const version = JSON.parse(readFileSync(APP_JSON, 'utf8')).expo?.version;
@@ -102,8 +135,11 @@ async function main() {
   if (!appId) throw new Error(`App introuvable pour bundleId=${BUNDLE_ID}`);
 
   // --- Versions existantes ---------------------------------------------------
-  const versions = (await api(`/apps/${appId}/appStoreVersions?filter[platform]=IOS&limit=20`)).data || [];
+  const lireVersions = async () =>
+    (await api(`/apps/${appId}/appStoreVersions?filter[platform]=IOS&limit=20`)).data || [];
+  let versions = await lireVersions();
   const state = (v) => v.attributes.appStoreState;
+  if (RETIRER_DEMANDE && !CHECK_ONLY) versions = await retirerDemande(appId, versions, version, lireVersions);
   const inFlight = versions.find((v) => IN_FLIGHT.includes(state(v)));
   if (inFlight) {
     throw new Error(
@@ -226,8 +262,8 @@ async function main() {
   if (VISUELS_DIR) {
     const langues = VISUELS_LANGUES || 'fr,en';
     console.log(`Publication des visuels Apple depuis ${VISUELS_DIR} (langues : ${langues}).`);
-    const cli = resolve('app/node_modules/.bin/tsx');
-    const script = resolve('app/packages/store-visuals/src/cli.ts');
+    const cli = resolve(OUTIL_VISUELS, 'node_modules/.bin/tsx');
+    const script = resolve(OUTIL_VISUELS, 'packages/store-visuals/src/cli.ts');
     const sortie = resolve(VISUELS_DIR);
     const r = spawnSync(
       cli,

@@ -18,7 +18,7 @@ on:
         description: "Langue du système et de l'app"
         required: false
         type: choice
-        options: [fr, en]
+        options: [fr, en, de, es, it, nl, pt, sv, da, nb, fi, pl]
         default: fr
       appareils:
         description: "Appareils séparés par « , » (android-tel, android-tablette). Vide = les deux"

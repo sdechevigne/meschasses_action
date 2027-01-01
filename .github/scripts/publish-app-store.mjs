@@ -123,7 +123,7 @@ async function main() {
     notesError = e;
   }
   // Fiche : contrôlée AVANT toute écriture (et dès le contrôle d'avant build).
-  const fiches = PUBLIER_FICHE ? chargerFiches(await importerModuleFiche(), FICHE_DIR) : null;
+  const fiches = PUBLIER_FICHE ? chargerFiches(await importerModuleFiche(), FICHE_DIR, 'apple') : null;
   if (fiches) {
     verifierPublication(fiches, notes, version);
     console.log(`Fiche à publier : ${Object.keys(fiches).join(', ')}.`);

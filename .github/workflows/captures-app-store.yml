@@ -49,7 +49,7 @@ on:
         description: "Langue du simulateur et de l'app"
         required: false
         type: choice
-        options: [fr, en]
+        options: [fr, en, de, es, it, nl, pt, sv, da, nb, fi, pl]
         default: fr
       parcours:
         description: "Parcours Maestro à exécuter (défaut : captures App Store)"

@@ -17,26 +17,31 @@ const fiche = (langue, surcharge = {}) => ({
   'texte-promo': '',
   'description-courte': `Court ${langue}`,
   description: `Description ${langue}`,
+  'description-google': `Description ${langue} (Wear OS)`,
   ...surcharge,
 });
 
 // Faux module fiche.mjs (même contrat que apps/mobile/store/fiche/fiche.mjs).
 const faux = (fiches, erreurs = {}) => ({
-  LOCALES: { fr: ['fr-FR'], en: ['en-GB', 'en-US'] },
+  LOCALES: {
+    fr: { apple: ['fr-FR'], google: ['fr-FR'] },
+    en: { apple: ['en-GB', 'en-US'], google: ['en-GB', 'en-US'] },
+    nb: { apple: ['no'], google: ['no-NO'] },
+  },
   langues: () => Object.keys(fiches),
   lireFiche: (_dir, langue) => fiches[langue],
   verifierFiche: (langue) => erreurs[langue] || [],
 });
 
 test('chargerFiches met chaque langue à plat sur ses locales', () => {
-  const fiches = chargerFiches(faux({ fr: fiche('fr'), en: fiche('en') }), 'x');
+  const fiches = chargerFiches(faux({ fr: fiche('fr'), en: fiche('en') }), 'x', 'apple');
   assert.deepEqual(Object.keys(fiches).sort(), ['en-GB', 'en-US', 'fr-FR']);
   assert.equal(fiches['en-US'].nom, 'Nom en');
 });
 
 test('chargerFiches refuse une fiche invalide en listant les erreurs', () => {
   assert.throws(
-    () => chargerFiches(faux({ fr: fiche('fr') }, { fr: ['fr/nom : 31 caractères, limite 30'] }), 'x'),
+    () => chargerFiches(faux({ fr: fiche('fr') }, { fr: ['fr/nom : 31 caractères, limite 30'] }), 'x', 'apple'),
     /fr\/nom : 31 caractères/
   );
 });
@@ -52,7 +57,7 @@ test('champsPlay', () => {
   assert.deepEqual(champsPlay(fiche('en')), {
     title: 'Nom en',
     shortDescription: 'Court en',
-    fullDescription: 'Description en',
+    fullDescription: 'Description en (Wear OS)',
   });
 });
 
@@ -145,4 +150,13 @@ test('appliquerFicheAppStore modifie la localisation de version créée par Appl
   assert.equal(gb.supportUrl, 'https://s');
   assert.equal(gb.marketingUrl, 'https://m');
   assert.equal(corps.find((d) => d.id === 'v-fr').attributes.supportUrl, undefined);
+});
+
+test('les codes diffèrent selon le store, et « no » lit les nouveautés « nb »', () => {
+  const mod = faux({ nb: fiche('nb') });
+  assert.deepEqual(Object.keys(chargerFiches(mod, 'x', 'apple')), ['no']);
+  const google = chargerFiches(mod, 'x', 'google');
+  assert.deepEqual(Object.keys(google), ['no-NO']);
+  assert.doesNotThrow(() => verifierPublication(google, { nb: 'Notes' }, '5.2.1'));
+  assert.throws(() => verifierPublication(google, { fr: 'Notes' }, '5.2.1'), /nb\.txt/);
 });

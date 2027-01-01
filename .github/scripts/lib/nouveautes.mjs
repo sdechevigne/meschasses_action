@@ -43,7 +43,16 @@ export function readNouveautes(rootDir, version) {
 
 /** Texte à utiliser pour une locale de fiche store (ex. fr-FR → notes.fr), ou undefined. */
 export function notesForLocale(notes, locale) {
-  return notes[locale.slice(0, 2).toLowerCase()];
+  return notes[langueDeLocale(locale)];
+}
+
+// Le norvégien est « no » chez les deux stores et « nb » dans le monorepo.
+const LANGUES_DE_STORE = { no: 'nb' };
+
+/** Langue du dépôt d'une locale de store (fr-FR → fr, no-NO → nb). */
+export function langueDeLocale(locale) {
+  const code = locale.slice(0, 2).toLowerCase();
+  return LANGUES_DE_STORE[code] || code;
 }
 
 /** Compare deux versions SemVer « x.y.z » (suffixe -… ignoré). Retourne -1, 0 ou 1. */

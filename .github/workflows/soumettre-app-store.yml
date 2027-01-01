@@ -1,0 +1,147 @@
+name: Soumettre à l'App Store (reprise)
+
+# Reprend la DERNIÈRE étape d'une mise en production iPhone dont le binaire est déjà chez Apple, sans refabriquer
+# l'app : fiche, visuels, nouveautés, rattachement du build, soumission, publication automatique après accord.
+# Le numéro de build n'est jamais saisi : il vient du run cité, qui doit être une production envoyée à Apple, et
+# l'annotation TestFlight du build doit porter le commit demandé.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_ios:
+        description: "Id du run « Expo iOS TestFlight » (production) dont le binaire est déjà envoyé"
+        required: true
+      monorepo_ref:
+        description: "SHA complet (40 car.) du commit de ce build"
+        required: true
+      fiche:
+        description: "Publier aussi la fiche store (apps/mobile/store/fiche/)"
+        type: boolean
+        default: false
+      visuels_run:
+        description: "Id d'un run `Visuels stores et réseaux` réussi (<= 14 jours) — vide = captures inchangées"
+        required: false
+        default: ""
+
+permissions: {}
+
+# Même groupe que la production iPhone : jamais deux écritures en même temps chez Apple.
+concurrency:
+  group: expo-ios-testflight-production
+  cancel-in-progress: false
+
+jobs:
+  soumettre:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # Repo PUBLIC : la production ne part que de la branche par défaut de CE dépôt.
+      - name: Garde branche (production)
+        if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "::error::La production ne se lance que depuis la branche par défaut de ce dépôt."
+          exit 1
+
+      - name: Checkout monorepo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          repository: ${{ secrets.MONOREPO_REPO }}
+          token: ${{ secrets.CI_PAT_TOKEN }}
+          path: app
+          ref: ${{ inputs.monorepo_ref }}
+
+      - name: Checkout scripts CI
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: ci
+
+      - name: Provenance du run iPhone
+        env:
+          RUN_IDS: ${{ inputs.run_ios }}
+          WORKFLOWS_ATTENDUS: expo-ios-testflight.yml
+          BRANCHE_EXIGEE: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/.github/scripts/verifier-provenance-run.mjs
+
+      - name: Build à soumettre
+        id: build
+        env:
+          RUN_IOS: ${{ inputs.run_ios }}
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/.github/scripts/build-a-soumettre.mjs
+
+      - name: Contrôles mise en production
+        env:
+          MONOREPO_REF: ${{ inputs.monorepo_ref }}
+          MONOREPO_REPO: ${{ secrets.MONOREPO_REPO }}
+          MONOREPO_TOKEN: ${{ secrets.CI_PAT_TOKEN }}
+        run: node ci/.github/scripts/verifier-mise-en-prod.mjs
+
+      - name: Provenance du run de visuels
+        if: inputs.visuels_run != ''
+        env:
+          RUN_IDS: ${{ inputs.visuels_run }}
+          WORKFLOWS_ATTENDUS: visuels.yml
+          BRANCHE_EXIGEE: ${{ github.event.repository.default_branch }}
+          EXIGER_SUCCES: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/.github/scripts/verifier-provenance-run.mjs
+
+      - name: Télécharger les visuels à publier
+        if: inputs.visuels_run != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: visuels-*
+          path: visuels-brut
+          run-id: ${{ inputs.visuels_run }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+
+      - name: Fusionner les artifacts visuels
+        id: visuels
+        if: inputs.visuels_run != ''
+        env:
+          VISUELS_RUN: ${{ inputs.visuels_run }}
+        run: |
+          set -e
+          mkdir -p visuels
+          for d in visuels-brut/*/; do cp -r "$d"/. visuels/; done
+          langues=$(find visuels -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort | paste -sd, -)
+          if [ -z "$langues" ]; then
+            echo "::error::Aucune langue trouvée dans l'artifact visuels_run=$VISUELS_RUN."
+            exit 1
+          fi
+          echo "langues=$langues" >> "$GITHUB_OUTPUT"
+          echo "dir=$GITHUB_WORKSPACE/visuels" >> "$GITHUB_OUTPUT"
+
+      # Seul l'outil de publication des visuels a besoin des dépendances du monorepo.
+      - name: Setup pnpm
+        if: inputs.visuels_run != ''
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9
+
+      - name: Install dependencies
+        if: inputs.visuels_run != ''
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      - name: Soumettre à l'App Store
+        env:
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID || 'com.meschasses' }}
+          BUILD_NUMBER: ${{ steps.build.outputs.build_number }}
+          COMMIT_ATTENDU: ${{ inputs.monorepo_ref }}
+          POLL_TIMEOUT_SEC: "2700"
+          PUBLIER_FICHE: ${{ inputs.fiche == true && '1' || '0' }}
+          VISUELS_DIR: ${{ steps.visuels.outputs.dir }}
+          VISUELS_LANGUES: ${{ steps.visuels.outputs.langues }}
+        run: node ci/.github/scripts/publish-app-store.mjs

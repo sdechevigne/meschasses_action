@@ -23,6 +23,7 @@
 //   BUILD_NUMBER      - CFBundleVersion du build uploadé (mode normal)
 //   POLL_TIMEOUT_SEC  - attente max du traitement Apple (défaut 2700)
 //   CHECK_ONLY        - "1" pour le contrôle en lecture seule
+//   COMMIT_ATTENDU    - reprise (soumettre-app-store.yml) : SHA que doit porter l'annotation TestFlight du build
 
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -42,6 +43,7 @@ const BUNDLE_ID = process.env.ASC_BUNDLE_ID;
 const BUILD_NUMBER = process.env.BUILD_NUMBER;
 const APP_JSON = process.env.APP_JSON || 'app/apps/mobile/app.json';
 const NOUVEAUTES_DIR = process.env.NOUVEAUTES_DIR || 'app/apps/mobile/store/nouveautes';
+const COMMIT_ATTENDU = (process.env.COMMIT_ATTENDU || '').trim();
 const POLL_TIMEOUT_SEC = Number(process.env.POLL_TIMEOUT_SEC || 2700);
 
 const fail = (msg) => {
@@ -165,6 +167,16 @@ async function main() {
     await sleep(30_000);
   }
   console.log(`Build ${BUILD_NUMBER} traité (VALID).`);
+
+  // Reprise : le build n'a pas été fabriqué par ce run. Son annotation (set-testflight-whats-to-test.mjs)
+  // doit porter le commit demandé, sinon les textes et le binaire ne seraient pas la même version.
+  if (COMMIT_ATTENDU) {
+    const notesBuild = (await api(`/builds/${build.id}/betaBuildLocalizations?limit=50`)).data || [];
+    if (!notesBuild.some((l) => (l.attributes.whatsNew || '').includes(`SHA : ${COMMIT_ATTENDU}`))) {
+      throw new Error(`Le build ${BUILD_NUMBER} n'est pas annoté avec le commit demandé : soumission refusée.`);
+    }
+    console.log(`Build ${BUILD_NUMBER} : fabriqué depuis le commit demandé.`);
+  }
 
   // Conformité export : déclarée par ITSAppUsesNonExemptEncryption=false dans
   // app.json. Filet si Apple ne l'a pas reprise (sinon la soumission bloque).

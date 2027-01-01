@@ -82,21 +82,29 @@ test('ecart liste les champs différents et les locales absentes du store', () =
 });
 
 // Faux client App Store Connect : réponses par chemin, journal des écritures.
-function fauxAsc({ privacyPolicyUrl, supportUrl }) {
+// `auto` : comme chez Apple, ajouter une langue à l'appInfo crée aussi la localisation de version.
+function fauxAsc({ privacyPolicyUrl, supportUrl, auto = false }) {
   const ecritures = [];
+  const corps = [];
+  const creees = [];
   const api = async (chemin, opts = {}) => {
     if (opts.method) {
       ecritures.push(`${opts.method} ${chemin}`);
+      const { data } = JSON.parse(opts.body);
+      corps.push(data);
+      if (auto && opts.method === 'POST' && chemin === '/appInfoLocalizations') {
+        creees.push({ id: `v-${data.attributes.locale}`, attributes: { locale: data.attributes.locale } });
+      }
       return {};
     }
     if (chemin.startsWith('/apps/app/appInfos')) return { data: [{ id: 'info', attributes: { state: 'PREPARE_FOR_SUBMISSION' } }] };
     if (chemin.startsWith('/appInfos/info/appInfoLocalizations'))
       return { data: [{ id: 'i-fr', attributes: { locale: 'fr-FR', privacyPolicyUrl } }] };
     if (chemin.startsWith('/appStoreVersions/v/appStoreVersionLocalizations'))
-      return { data: [{ id: 'v-fr', attributes: { locale: 'fr-FR', supportUrl, marketingUrl: 'https://m' } }] };
+      return { data: [{ id: 'v-fr', attributes: { locale: 'fr-FR', supportUrl, marketingUrl: 'https://m' } }, ...creees] };
     throw new Error(`chemin inattendu ${chemin}`);
   };
-  return { api, ecritures };
+  return { api, ecritures, corps };
 }
 
 const fichesFrEn = () => ({ 'fr-FR': fiche('fr'), 'en-GB': fiche('en'), 'en-US': fiche('en') });
@@ -123,4 +131,18 @@ test('appliquerFicheAppStore refuse avant toute écriture si une URL fr-FR à re
     );
     assert.deepEqual(ecritures, []);
   }
+});
+
+test('appliquerFicheAppStore modifie la localisation de version créée par Apple et la complète des URL', async () => {
+  const { api, ecritures, corps } = fauxAsc({ privacyPolicyUrl: 'https://p', supportUrl: 'https://s', auto: true });
+  await appliquerFicheAppStore(api, { appId: 'app', versionId: 'v', fiches: fichesFrEn() });
+  assert.deepEqual(ecritures.slice(3), [
+    'PATCH /appStoreVersionLocalizations/v-fr',
+    'PATCH /appStoreVersionLocalizations/v-en-GB',
+    'PATCH /appStoreVersionLocalizations/v-en-US',
+  ]);
+  const gb = corps.find((d) => d.id === 'v-en-GB').attributes;
+  assert.equal(gb.supportUrl, 'https://s');
+  assert.equal(gb.marketingUrl, 'https://m');
+  assert.equal(corps.find((d) => d.id === 'v-fr').attributes.supportUrl, undefined);
 });

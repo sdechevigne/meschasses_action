@@ -128,8 +128,15 @@ export async function appliquerFicheAppStore(api, { appId, versionId, fiches }) 
     console.log(`Fiche App Store ${locale} : nom et sous-titre (${action}).`);
   }
 
-  for (const { locale, action, id } of planAppStore(versionLocs, fiches)) {
+  // Apple crée de lui-même la localisation de version quand on ajoute une langue à l'appInfo (409 sinon) :
+  // relue ici, et complétée des URL fr-FR, qu'Apple n'y met pas toujours et exige à la soumission.
+  const versionLocsAJour = await localisations(api, `/appStoreVersions/${versionId}/appStoreVersionLocalizations`);
+  for (const { locale, action, id } of planAppStore(versionLocsAJour, fiches)) {
     const attributes = champsAppStore(fiches[locale]).version;
+    const enPlace = versionLocsAJour.find((l) => l.id === id)?.attributes || {};
+    for (const url of ['supportUrl', 'marketingUrl']) {
+      if (!enPlace[url] && fr[url]) attributes[url] = fr[url];
+    }
     if (action === 'modifier') {
       await api(`/appStoreVersionLocalizations/${id}`, {
         method: 'PATCH',
@@ -141,7 +148,7 @@ export async function appliquerFicheAppStore(api, { appId, versionId, fiches }) 
         body: JSON.stringify({
           data: {
             type: 'appStoreVersionLocalizations',
-            attributes: { locale, ...attributes, marketingUrl: fr.marketingUrl, supportUrl: fr.supportUrl },
+            attributes: { locale, ...attributes },
             relationships: { appStoreVersion: { data: { type: 'appStoreVersions', id: versionId } } },
           },
         }),

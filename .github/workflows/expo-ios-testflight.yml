@@ -32,6 +32,10 @@ on:
         description: "Inclure les raccourcis Siri « Navigation vers la chasse » et l'écran CarPlay. Autorisé en production depuis le 2026-12-25 (essayé en voiture, build 976) ; contrôlé en production contre .github/profils/voiture-ios.json."
         type: boolean
         default: false
+      essai_capteurs:
+        description: "Inclure l'écran d'essai des capteurs (mouvement et niveau sonore, écran éteint). TestFlight seulement : refusé en production."
+        type: boolean
+        default: false
 
 # Repo PUBLIC : le GITHUB_TOKEN n'est utilisé par aucun step (le checkout du
 # monorepo passe par CI_PAT_TOKEN). On lui retire donc TOUT droit sur ce repo.
@@ -152,6 +156,13 @@ jobs:
           persist-credentials: false
           path: ci
 
+      # Outil d'essai (micro écran éteint) : jamais dans une version publiée.
+      - name: Garde essai des capteurs
+        if: inputs.essai_capteurs == true && inputs.destination == 'production'
+        run: |
+          echo "::error::essai_capteurs=true est réservé à destination=test."
+          exit 1
+
       # La fiche store ne se publie qu'avec une mise en production.
       - name: Garde fiche store
         if: inputs.fiche == true && inputs.destination != 'production'
@@ -245,6 +256,14 @@ jobs:
           [ -d "$XCODE_PATH" ] || { echo "::error::Xcode introuvable ($XCODE_PATH) pour Expo $EXPO_MAJOR"; exit 1; }
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Quelques secondes aussi. Le fichier du module Expo est écarté : il dépend d'ExpoModulesCore, pas encore installé.
+      - name: Contrôle Swift de l'essai des capteurs
+        if: inputs.essai_capteurs == true
+        run: |
+          find app/apps/mobile/modules/essai-capteurs/natif -name '*.swift' ! -name '*Module.swift' -print0 \
+            | xargs -0 xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 \
+              -target arm64-apple-ios16.4 -module-name EssaiCapteurs
 
       # Quelques secondes : une erreur Swift dans ces sources ne doit pas attendre la fin du build.
       - name: Contrôle Swift des raccourcis Siri et de l'écran CarPlay
@@ -451,6 +470,8 @@ jobs:
           MESCHASSES_NAV_INTENTS: ${{ inputs.voiture == true && '1' || '0' }}
           # Écran CarPlay et son droit Apple : même option, même refus en production.
           MESCHASSES_CARPLAY: ${{ inputs.voiture == true && '1' || '0' }}
+          # Écran d'essai des capteurs : TestFlight seulement (garde plus haut).
+          MESCHASSES_ESSAI_CAPTEURS: ${{ inputs.essai_capteurs == true && '1' || '0' }}
           # Autorise eas-cli à parler à App Store Connect sans prompt (clé API
           # d'équipe, Issuer ID requis). Lu par resolveCredentials.js d'eas-cli.
           # Devenu INCONDITIONNEL le 2026-11-22 (chantier partage entrant) :
@@ -619,6 +640,25 @@ jobs:
             { [ "$CLE" = "absente" ] && [ "$INTENTS" = "0" ]; } || { echo "::error::voiture=false mais raccourcis Siri présents"; exit 1; }
             { [ "$SIGNE" = "absent" ] && [ "$SCENE" = "absent" ]; } || { echo "::error::voiture=false mais écran CarPlay présent"; exit 1; }
           fi
+
+      # L'input `essai_capteurs` fait la loi : le micro en arrière-plan n'existe que dans un build d'essai.
+      - name: Contrôle essai des capteurs (.ipa)
+        env:
+          ESSAI: ${{ inputs.essai_capteurs == true && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          unzip -q app/app-store.ipa 'Payload/*.app/Info.plist' -d "$TMP"
+          PLIST=$(find "$TMP/Payload" -mindepth 2 -maxdepth 2 -name Info.plist | head -1)
+          [ -n "$PLIST" ] || { echo "::error::Info.plist introuvable dans le .ipa"; exit 1; }
+          MODES=$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$PLIST")
+          # Témoin : l'app a toujours le mode « location » ; son absence = lecture ratée.
+          grep -qw location <<< "$MODES" || { echo "::error::UIBackgroundModes illisible"; exit 1; }
+          AUDIO=0
+          if grep -qw audio <<< "$MODES"; then AUDIO=1; fi
+          [ "$AUDIO" = "$ESSAI" ] || { echo "::error::essai_capteurs=$ESSAI mais micro en arrière-plan=$AUDIO"; exit 1; }
+          echo "Essai des capteurs : $ESSAI" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Aucun iPhone ne doit perdre l'app : minimum iOS de l'app et de ses frameworks inchangé (16.4).
       # Le widget (extension) a sa propre version (18.0, inchangée depuis sa création).

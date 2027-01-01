@@ -24,6 +24,10 @@ on:
         description: "Id d'un run `Visuels stores et réseaux` réussi — publier aussi les captures (production seulement)"
         required: false
         default: ""
+      remplacer_demande:
+        description: "Retirer la version en attente chez Apple au moment de soumettre celle-ci (production seulement)"
+        type: boolean
+        default: false
       watch:
         description: "Inclure les cibles watchOS (app montre + complications). Montre validée sur appareil le 2026-10-31 (build 816) : autorisée en production."
         type: boolean
@@ -237,6 +241,7 @@ jobs:
           ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID || 'com.meschasses' }}
           CHECK_ONLY: "1"
           PUBLIER_FICHE: ${{ inputs.fiche == true && '1' || '0' }}
+          RETIRER_DEMANDE: ${{ inputs.remplacer_demande == true && '1' || '0' }}
           VOITURE: ${{ inputs.voiture == true }}
         run: |
           set -euo pipefail
@@ -768,6 +773,7 @@ jobs:
           BUILD_NUMBER: ${{ steps.bn.outputs.build_number }}
           POLL_TIMEOUT_SEC: "2700"
           PUBLIER_FICHE: ${{ inputs.fiche == true && '1' || '0' }}
+          RETIRER_DEMANDE: ${{ inputs.remplacer_demande == true && '1' || '0' }}
           VISUELS_DIR: ${{ steps.visuels.outputs.dir }}
           VISUELS_LANGUES: ${{ steps.visuels.outputs.langues }}
         run: node ci/.github/scripts/publish-app-store.mjs

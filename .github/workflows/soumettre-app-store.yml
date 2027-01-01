@@ -23,7 +23,7 @@ on:
         required: false
         default: ""
       retirer:
-        description: "Retirer d'abord la demande en attente de cette version, pour la compléter et la renvoyer"
+        description: "Retirer d'abord la demande en attente chez Apple (cette version ou la précédente), pour la compléter et la renvoyer"
         type: boolean
         default: false
 

@@ -23,6 +23,7 @@
 //   BUILD_NUMBER      - CFBundleVersion du build uploadé (mode normal)
 //   POLL_TIMEOUT_SEC  - attente max du traitement Apple (défaut 2700)
 //   CHECK_ONLY        - "1" pour le contrôle en lecture seule
+//   RETIRER_DEMANDE   - "1" pour retirer la demande en attente chez Apple (même version ou précédente) avant de soumettre
 //   COMMIT_ATTENDU    - reprise (soumettre-app-store.yml) : SHA que doit porter l'annotation TestFlight du build
 
 import { readFileSync } from 'node:fs';
@@ -81,13 +82,14 @@ const IN_FLIGHT = [
 ];
 
 /** Retire la demande de validation de `version` si Apple ne l'a pas commencée ; rend les versions relues. */
-async function retirerDemande(appId, versions, version, lireVersions) {
-  const enAttente = (v) =>
-    v.attributes.versionString === version && v.attributes.appStoreState === 'WAITING_FOR_REVIEW';
-  const cible = versions.find(enAttente);
+async function retirerDemande(appId, versions, lireVersions) {
+  const cible = versions.find((v) => v.attributes.appStoreState === 'WAITING_FOR_REVIEW');
+  // Publiée entre-temps, ou examen commencé : le contrôle « déjà en cours » qui suit tranche.
   if (!cible) {
-    throw new Error(`Aucune demande de la version ${version} en attente chez Apple : rien à retirer (examen déjà commencé ?).`);
+    console.log('Aucune demande en attente chez Apple : rien à retirer.');
+    return versions;
   }
+  const version = cible.attributes.versionString;
   const demandes = (
     await api(`/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&filter[state]=WAITING_FOR_REVIEW&limit=1`)
   ).data;
@@ -139,8 +141,11 @@ async function main() {
     (await api(`/apps/${appId}/appStoreVersions?filter[platform]=IOS&limit=20`)).data || [];
   let versions = await lireVersions();
   const state = (v) => v.attributes.appStoreState;
-  if (RETIRER_DEMANDE && !CHECK_ONLY) versions = await retirerDemande(appId, versions, version, lireVersions);
-  const inFlight = versions.find((v) => IN_FLIGHT.includes(state(v)));
+  if (RETIRER_DEMANDE && !CHECK_ONLY) versions = await retirerDemande(appId, versions, lireVersions);
+  // Contrôle d'avant build avec remplacement accordé : une demande en attente sera retirée au moment de soumettre,
+  // pas avant (elle garde sa place dans la file si le build échoue).
+  const remplacable = (v) => CHECK_ONLY && RETIRER_DEMANDE && state(v) === 'WAITING_FOR_REVIEW';
+  const inFlight = versions.find((v) => IN_FLIGHT.includes(state(v)) && !remplacable(v));
   if (inFlight) {
     throw new Error(
       `La version ${inFlight.attributes.versionString} est déjà en cours chez Apple (${state(inFlight)}). ` +

@@ -27,9 +27,9 @@
 //   COMMIT_ATTENDU    - reprise (soumettre-app-store.yml) : SHA que doit porter l'annotation TestFlight du build
 
 import { readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { createAscClient, sleep } from './lib/asc.mjs';
+import { lancer } from './lib/lancer.mjs';
 import { notesForLocale, readNouveautes } from './lib/nouveautes.mjs';
 import { FICHE_DIR, appliquerFicheAppStore, chargerFiches, importerModuleFiche, verifierPublication } from './lib/fiche-stores.mjs';
 
@@ -270,11 +270,10 @@ async function main() {
     const cli = resolve(OUTIL_VISUELS, 'node_modules/.bin/tsx');
     const script = resolve(OUTIL_VISUELS, 'packages/store-visuals/src/cli.ts');
     const sortie = resolve(VISUELS_DIR);
-    const r = spawnSync(
+    const code = await lancer(
       cli,
       [script, 'publish', '--store', 'apple', '--sortie', sortie, '--langues', langues, '--apply'],
       {
-        stdio: 'inherit',
         env: {
           ...process.env,
           JAI_VALIDE_LES_VISUELS: '1',
@@ -285,7 +284,7 @@ async function main() {
         },
       },
     );
-    if (r.status !== 0) throw new Error(`Publication des visuels Apple échouée (code ${r.status}).`);
+    if (code !== 0) throw new Error(`Publication des visuels Apple échouée (code ${code}).`);
   }
 
   // --- 3. Nouveautés ----------------------------------------------------------

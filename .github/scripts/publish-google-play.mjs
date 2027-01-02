@@ -26,8 +26,8 @@
 //   CHECK_ONLY         - "1" pour le contrôle en lecture seule
 
 import { readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { lancer } from './lib/lancer.mjs';
 import { notesForLocale, readNouveautes } from './lib/nouveautes.mjs';
 import { FICHE_DIR, appliquerFichePlay, chargerFiches, importerModuleFiche, verifierPublication } from './lib/fiche-stores.mjs';
 import { accessToken, makeCall, createEdit, deleteEdit, commitEdit } from './lib/play.mjs';
@@ -102,11 +102,10 @@ async function main() {
       const cli = resolve('app/node_modules/.bin/tsx');
       const script = resolve('app/packages/store-visuals/src/cli.ts');
       const sortie = resolve(VISUELS_DIR);
-      const r = spawnSync(
+      const code = await lancer(
         cli,
         [script, 'publish', '--store', 'google', '--sortie', sortie, '--langues', langues, '--apply'],
         {
-          stdio: 'inherit',
           env: {
             ...process.env,
             JAI_VALIDE_LES_VISUELS: '1',
@@ -116,7 +115,7 @@ async function main() {
           },
         },
       );
-      if (r.status !== 0) throw new Error(`Publication des visuels Google Play échouée (code ${r.status}).`);
+      if (code !== 0) throw new Error(`Publication des visuels Google Play échouée (code ${code}).`);
     }
 
     // Langues de la fiche Play : chacune reçoit ses notes de version.

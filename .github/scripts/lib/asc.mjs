@@ -22,10 +22,10 @@ function normalizePem(raw) {
 }
 
 /**
- * @param {{ issuerId: string, keyId: string, privateKey: string }} cfg
+ * @param {{ issuerId: string, keyId: string, privateKey: string, pauseMs?: number }} cfg
  * @returns {(path: string, opts?: RequestInit) => Promise<any>}
  */
-export function createAscClient({ issuerId, keyId, privateKey }) {
+export function createAscClient({ issuerId, keyId, privateKey, pauseMs = 5000 }) {
   const pem = normalizePem(privateKey);
 
   const makeJWT = () => {
@@ -38,13 +38,20 @@ export function createAscClient({ issuerId, keyId, privateKey }) {
   };
 
   return async function api(path, opts = {}) {
-    const res = await fetch(`${BASE}${path}`, {
+    const envoyer = () => fetch(`${BASE}${path}`, {
       ...opts,
       headers: {
         Authorization: `Bearer ${makeJWT()}`,
         'Content-Type': 'application/json',
         ...(opts.headers || {}),
       },
+    });
+    // Coupure réseau : une lecture se retente, jamais une écriture (Apple l'a peut-être reçue).
+    const lecture = !opts.method || opts.method === 'GET';
+    const res = await envoyer().catch((err) => {
+      if (!lecture) throw err;
+      console.warn(`GET ${path} : coupure réseau, nouvel essai.`);
+      return sleep(pauseMs).then(envoyer);
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`${opts.method || 'GET'} ${path} → ${res.status}: ${text}`);

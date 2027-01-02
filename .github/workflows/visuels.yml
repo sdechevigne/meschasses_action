@@ -204,6 +204,7 @@ jobs:
             [ -d "$racine" ] || { echo "   (pas de dossier $racine)"; return 0; }
             # La profondeur réelle dépend de l'arborescence embarquée dans le zip :
             # on cherche tout dossier d'une des catégories connues à n'importe quelle profondeur.
+            # Plusieurs runs pour un même appareil : le plus récent l'emporte (`sort -r`, puis `cp -n`).
             while IFS= read -r d; do
               [ -d "$d" ] || continue
               base=$(basename "$d")
@@ -214,7 +215,7 @@ jobs:
                 android-tablette) echo "   ranger $d → captures/$langue/android-tablette"; ranger_sousdossier "$d" "captures/$langue/android-tablette" ;;
                 web)             echo "   ranger $d → captures/$langue/web"; ranger_sousdossier "$d" "captures/$langue/web" ;;
               esac
-            done < <(find "$racine" -type d \( -iname 'iPhone*' -o -iname 'iPad*' -o -name 'android-tel' -o -name 'android-tablette' -o -name 'web' \))
+            done < <(find "$racine" -type d \( -iname 'iPhone*' -o -iname 'iPad*' -o -name 'android-tel' -o -name 'android-tablette' -o -name 'web' \) | sort -r)
           }
 
           # Ensemble des captures iOS attendues (13 écrans, numérotés 01..13). Si ton moteur

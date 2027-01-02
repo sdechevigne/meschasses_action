@@ -10,6 +10,10 @@ on:
       visuels_run:
         description: "Id d'un run `Visuels stores et réseaux` réussi (<= 14 jours)"
         required: true
+      cibles:
+        description: "Cibles à publier (ex. google-banniere). Vide = captures téléphone et tablette, sans la bannière"
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -96,9 +100,11 @@ jobs:
         working-directory: app/packages/store-visuals
         env:
           LANGUES: ${{ steps.visuels.outputs.langues }}
+          CIBLES: ${{ inputs.cibles }}
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           JAI_VALIDE_LES_VISUELS: "1"
         run: |
-          ../../node_modules/.bin/tsx src/cli.ts validate --sortie "$GITHUB_WORKSPACE/visuels" --langues "$LANGUES"
+          ../../node_modules/.bin/tsx src/cli.ts validate --sortie "$GITHUB_WORKSPACE/visuels" --langues "$LANGUES" \
+            ${CIBLES:+--cibles "$CIBLES"}
           ../../node_modules/.bin/tsx src/cli.ts publish --store google --apply \
-            --sortie "$GITHUB_WORKSPACE/visuels" --langues "$LANGUES"
+            --sortie "$GITHUB_WORKSPACE/visuels" --langues "$LANGUES" ${CIBLES:+--cibles "$CIBLES"}
